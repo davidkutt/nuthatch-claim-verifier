@@ -5,7 +5,7 @@
 #
 # [[ignore]]
 # id = "GHSA-xxxx-xxxx-xxxx"
-# reason = "Only reachable through the X parser, which pecker-tap never calls; fix due in 1.2.3."
+# reason = "Only reachable through the X parser, which nuthatch never calls; fix due in 1.2.3."
 # expires = 2027-02-15
 
 ignore = []

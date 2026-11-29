@@ -12,8 +12,8 @@ import re
 
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 
-from pecker_tap.claims.schema import CLAIM_TYPES
-from pecker_tap.notes.loader import Note, Section
+from nuthatch.claims.schema import CLAIM_TYPES
+from nuthatch.notes.loader import Note, Section
 
 TAG_PREFIX = "tap_"
 _OWN_TAG = re.compile(r"<(\s*/?\s*)(tap_)", re.IGNORECASE)

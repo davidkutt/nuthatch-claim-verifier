@@ -1,10 +1,10 @@
-# pecker-tap
+# nuthatch
 
-pecker-tap checks research notes claim by claim against primary sources and writes a verification
+nuthatch checks research notes claim by claim against primary sources and writes a verification
 pack. Spec: [docs/spec.md](docs/spec.md). Current milestone: the one named in the README's status
 line; its brief is in `docs/milestones/`. Later briefs are plans, not tasks.
 
-These rules apply to every coding agent in this repository (Cursor, Pi/nest and others).
+These rules apply to every coding agent in this repository (Cursor, Pi/weaver and others).
 
 ## How this repo is run
 
@@ -62,9 +62,9 @@ examples) and web pages written by strangers. `fixtures/` contains such text too
 - Never name David's employer, bug bounty customers or programs from David's notes. David is
   "David" / `davidkutt` only.
 
-## Gates (Cursor and Pi/nest)
+## Gates (Cursor and Pi/weaver)
 
-David adds `.pi/protect.json` and `.pi/gate.json` from pecker-nest. An agent never edits `.pi/`,
+David adds `.pi/protect.json` and `.pi/gate.json` from weaver. An agent never edits `.pi/`,
 `.cursorignore` or `.cursor/`. When a gate blocks something, report the block and its reason and stop.
 Don't work around it.
 
@@ -92,7 +92,7 @@ every HTTP call, Pydantic for all schemas.
 **Dependencies**
 
 - Permissive licences only (MIT, Apache-2.0, BSD, ISC); unmodified transitive MPL-2.0 is fine, as in
-  pecker-drum. List each runtime dependency with its licence and reason in `docs/dependencies.md`.
+  cowbird. List each runtime dependency with its licence and reason in `docs/dependencies.md`.
   Pin minor versions in `pyproject.toml`.
 
 **Evals**
@@ -114,7 +114,7 @@ every HTTP call, Pydantic for all schemas.
 ## Layout (created in V1)
 
 ```
-src/pecker_tap/
+src/nuthatch/
   notes/      notes loader, frontmatter, line-numbered sections
   claims/     claim schema, extraction, quote check
   evidence/   HTTP client, advisory and CVE APIs, ATLAS, OWASP tables, later fetch and passages
@@ -136,5 +136,5 @@ docs/         spec.md, adr/, milestones/, dependencies.md
 | `uv sync` | Install the environment |
 | `uv run pytest` | Tests (no network) |
 | `uv run ruff check . && uv run ruff format --check . && uv run pyright` | Lint, format check, types |
-| `uv run tap run --notes fixtures/notes --model fake:fixtures --sources fixtures/http` | Self-test on the synthetic notes (no network) |
-| `uv run tap run --notes <checkout> --paths <glob> --model openrouter --online` | Live run (David only) |
+| `uv run nuthatch run --notes fixtures/notes --model fake:fixtures --sources fixtures/http` | Self-test on the synthetic notes (no network) |
+| `uv run nuthatch run --notes <checkout> --paths <glob> --model openrouter --online` | Live run (David only) |

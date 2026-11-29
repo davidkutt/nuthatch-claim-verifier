@@ -3,9 +3,9 @@ from pathlib import Path
 
 import pytest
 
-from pecker_tap.config import AtlasPin, HttpConfig, RateLimit
-from pecker_tap.evidence.atlas import AtlasError, AtlasSource, build_index, check_release
-from pecker_tap.evidence.http import Fetched, HttpClient, ResponseStore
+from nuthatch.config import AtlasPin, HttpConfig, RateLimit
+from nuthatch.evidence.atlas import AtlasError, AtlasSource, build_index, check_release
+from nuthatch.evidence.http import Fetched, HttpClient, ResponseStore
 
 SYNTHETIC = b"""\
 format-version: 6.1.0

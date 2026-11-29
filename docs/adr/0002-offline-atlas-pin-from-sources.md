@@ -6,7 +6,7 @@ Status: proposed (V1 coding session, 23 November 2026; for David to accept or ch
 
 The V1 brief pins the ATLAS YAML in config (release `v2026.10`, URL, sha256 and collection version)
 and requires the loader to check both. It also requires a synthetic ATLAS file in the tests and an
-offline self-test, `tap run --notes fixtures/notes --model fake:fixtures --sources fixtures/http`,
+offline self-test, `nuthatch run --notes fixtures/notes --model fake:fixtures --sources fixtures/http`,
 whose fixtures include an ATLAS ID that doesn't exist in the pinned release.
 
 The three don't fit together as written: the self-test command has no switch for another pin, the

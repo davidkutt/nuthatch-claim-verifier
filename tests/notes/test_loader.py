@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from pecker_tap.notes.loader import (
+from nuthatch.notes.loader import (
     FrontmatterError,
     load_notes,
     notes_sha,

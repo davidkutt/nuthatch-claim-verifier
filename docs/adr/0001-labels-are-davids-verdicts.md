@@ -4,7 +4,7 @@ Status: accepted (David, 23 November 2026, planning chat)
 
 ## Context
 
-pecker-tap is evaluated on notes that Wren, an existing verification bot, has already checked claim
+nuthatch is evaluated on notes that Wren, an existing verification bot, has already checked claim
 by claim. The obvious label for a claim is Wren's status. But Wren is not ground truth:
 
 - Wren and the research bot share a model family, so some of their mistakes line up.
@@ -24,7 +24,7 @@ applied, with reasons.
    overlay file next to each imported pack records these decisions, one line per affected claim.
 2. **Agreement with Wren is reported, never optimised.** It is one metric among several, next to the
    metrics against the gold labels.
-3. **Disagreements get blind adjudication** (V3). For every claim where pecker-tap and Wren disagree,
+3. **Disagreements get blind adjudication** (V3). For every claim where nuthatch and Wren disagree,
    David sees the claim and both verdicts with their evidence, in random order and without saying
    which tool gave which, and picks one or neither. His pick updates the gold label for the next
    evaluation version; the current version stays frozen.

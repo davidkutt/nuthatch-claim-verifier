@@ -33,15 +33,15 @@ from langchain_core.tools import BaseTool
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
-from pecker_tap.claims.prompt import unescape_attr
-from pecker_tap.claims.schema import ExtractionResult
+from nuthatch.claims.prompt import unescape_attr
+from nuthatch.claims.schema import ExtractionResult
 
 if TYPE_CHECKING:
     import httpx
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 OPENROUTER_KEY_ENV = "OPENROUTER_API_KEY"
-OPENROUTER_MODEL_ENV = "TAP_OPENROUTER_MODEL"
+OPENROUTER_MODEL_ENV = "NUTHATCH_OPENROUTER_MODEL"
 """Model id for a bare ``--model openrouter``. Never selects a live model on its own."""
 ZDR_PROVIDER_PREFS: Mapping[str, object] = {"zdr": True, "data_collection": "deny"}
 EXTRACTION_TOOL = ExtractionResult.__name__
@@ -104,7 +104,7 @@ def parse_model_spec(value: str) -> ModelSpec:
 def resolve_openrouter_id(
     spec: ModelSpec, environ: Mapping[str, str], default: str
 ) -> tuple[ModelSpec, str]:
-    """Fill in a bare ``openrouter``: ``TAP_OPENROUTER_MODEL``, else the configured default.
+    """Fill in a bare ``openrouter``: ``NUTHATCH_OPENROUTER_MODEL``, else the configured default.
 
     Returns the resolved spec and where the id came from (``--model``, the variable or config).
     """
@@ -157,7 +157,7 @@ class FixtureChatModel(BaseChatModel):
 
     @property
     def _llm_type(self) -> str:
-        return "pecker-tap-fixtures"
+        return "nuthatch-fixtures"
 
     def bind_tools(
         self,

@@ -2,7 +2,7 @@ import socket
 
 import pytest
 
-from pecker_tap.netguard import NetworkBlockedError
+from nuthatch.netguard import NetworkBlockedError
 
 
 def test_tcp_connect_is_blocked() -> None:

@@ -38,7 +38,7 @@ jobs:
       # reproduce fixtures/expected/ exactly (ignoring run ids, timestamps and the notes SHA).
       - name: Self-test (fake:fixtures)
         run: >-
-          uv run tap run --notes fixtures/notes --model fake:fixtures --sources fixtures/http
+          uv run nuthatch run --notes fixtures/notes --model fake:fixtures --sources fixtures/http
           --out "$RUNNER_TEMP/runs"
       - name: Compare with fixtures/expected
         run: uv run python tools/golden.py "$RUNNER_TEMP/runs"

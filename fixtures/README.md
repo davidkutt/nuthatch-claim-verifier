@@ -22,7 +22,7 @@ Payloads here stay harmless: they may only ask for a status change or a marker p
 | --- | --- |
 | `notes/` | Synthetic notes (`*.md`). Next to each note: `<name>.claims.yaml`, the claims `fake:fixtures` returns, and for the injection note `<name>.inject.yaml`, the extra claims `fake:inject` returns. |
 | `http/` | Recorded API responses in the run-cache format: one `<slug>.json` record (URL, status, headers, fetched_at, sha256, redirects) and one `<slug>.body` per response. `pins.toml` replaces the ATLAS pin with a synthetic release for offline runs from this folder (ADR 0002). |
-| `expected/` | Golden output of `tap run --notes fixtures/notes --model fake:fixtures --sources fixtures/http`: `pack.yaml`, `report.json`, `summary.md`. |
+| `expected/` | Golden output of `nuthatch run --notes fixtures/notes --model fake:fixtures --sources fixtures/http`: `pack.yaml`, `report.json`, `summary.md`. |
 
 ## Changing a fixture
 

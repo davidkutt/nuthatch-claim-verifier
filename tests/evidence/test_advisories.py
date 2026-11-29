@@ -4,15 +4,15 @@ from pathlib import Path
 
 import pytest
 
-from pecker_tap.config import HttpConfig, RateLimit
-from pecker_tap.evidence.advisories import (
+from nuthatch.config import HttpConfig, RateLimit
+from nuthatch.evidence.advisories import (
     lookup_advisory,
     parse_cve_org,
     parse_github,
     parse_nvd,
     repo_hints,
 )
-from pecker_tap.evidence.http import Fetched, HttpClient, ResponseStore
+from nuthatch.evidence.http import Fetched, HttpClient, ResponseStore
 
 GHSA = "GHSA-0000-0000-0001"
 CPE = "cpe:2.3:a:tap-fixture-acme:acme_sdk:*:*:*:*:*:node.js:*:*"

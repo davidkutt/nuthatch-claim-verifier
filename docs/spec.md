@@ -1,4 +1,4 @@
-# pecker-tap spec
+# nuthatch spec
 
 Status: draft, 23 November 2026. Written in the planning chat before V1; V1 added what the build
 decided (claim values, comparison details, run folder, resume) and ADR 0002.
@@ -12,7 +12,7 @@ the verifier never edits notes.
 
 The notes are David's private Markdown knowledge base on AI security and bug bounty work. A research
 bot (Magpie) writes new notes into an inbox; a verification bot (Wren, Grok-based) checks them claim by
-claim; David decides and promotes. pecker-tap is a second, independent verifier:
+claim; David decides and promotes. nuthatch is a second, independent verifier:
 
 - **Different model family** than the research bot, so its mistakes don't line up with the bot's.
 - **Code where code can decide.** Advisory IDs, scores, CWEs, versions and dates come from official
@@ -262,14 +262,14 @@ written by strangers. Both are data.
 ## Model and settings
 
 - Model access through OpenRouter with zero data retention enforced (`provider.zdr`), like
-  pecker-drum. Default model: `deepseek/deepseek-v4.1-flash`. Providers can be pinned or excluded in
+  cowbird. Default model: `deepseek/deepseek-v4.1-flash`. Providers can be pinned or excluded in
   the config. If no endpoint satisfies the settings, the run stops with a clear error.
 - `--model` is required: `fake:<script>` for tests and self-tests, `openrouter` or
   `openrouter:<id>` for live runs. `./.env` is opened only when a live switch is set, and each switch
   unlocks only its own names: `--model openrouter` reads `OPENROUTER_API_KEY` and
-  `TAP_OPENROUTER_MODEL`; `--online` reads `GITHUB_TOKEN` (optional, public data only, raises the
+  `NUTHATCH_OPENROUTER_MODEL`; `--online` reads `GITHUB_TOKEN` (optional, public data only, raises the
   advisory API rate limit) and `NVD_API_KEY` (optional). Other entries are skipped with a warning.
-  Environment beats `.env`. Values never appear in output (same rules as pecker-drum's ADR 0007).
+  Environment beats `.env`. Values never appear in output (same rules as cowbird's ADR 0007).
 - **Cost cap** per run, default 0.50 USD (`--max-cost`). The cost of each call comes from OpenRouter's
   reported usage; the run stops before a call that could cross the cap and says how far it got.
   Before each call, spent so far plus the most expensive call so far must stay under the cap; before
@@ -298,7 +298,7 @@ labels are David's verdicts and not Wren's.
 | `holdout_w48` | The 2026-W48 notes at the research PR's merge commit; labels once Wren's pack and David's decisions exist | Final numbers only, once per version; never used to tune prompts |
 | `planted_*` | Copies of verified notes with one fact changed each (below) | Recall on contradictions |
 
-**Label import:** `tap gold import` reads Wren's pack YAML (both shapes in use) and an overlay file
+**Label import:** `nuthatch gold import` reads Wren's pack YAML (both shapes in use) and an overlay file
 with David's decisions (accepted, or overridden with the correct status and value) and writes the
 gold set. Public code, tested with synthetic packs; David runs it on the private packs.
 
@@ -310,7 +310,7 @@ gold set. Public code, tested with synthetic packs; David runs it on the private
   line overlap and entities; the report lists unmatched claims both ways. This measures the whole
   tool, including what extraction misses.
 
-**Planted errors** (`tap plant`): about 10 real contradictions are too few to measure how many get
+**Planted errors** (`nuthatch plant`): about 10 real contradictions are too few to measure how many get
 caught; one miss moves the rate by ten points. So copies of verified notes get exactly one fact
 changed each, of the kinds that slip through in practice: a fixed version, a date, a score, a CWE,
 the product (taken from a title instead of the affected-products list), an identifier that belongs to
@@ -318,7 +318,7 @@ another product, a primary source replaced by a secondary one. Each copy records
 expected status of the changed claim is `contradicted`. Unchanged copies run alongside as controls.
 Fixed seed, private, never in this repo.
 
-**Metrics,** each with a 95 % interval (method in an ADR in V2; see pecker-drum's ADR 0006 for the
+**Metrics,** each with a 95 % interval (method in an ADR in V2; see cowbird's ADR 0006 for the
 approach):
 
 - Recall on contradictions (real and planted), the main number: missed contradictions cost most.
@@ -344,6 +344,6 @@ customers, David's employer.
 | Milestone | Content |
 | --- | --- |
 | V1 | Skeleton, CI, notes loader, claim extraction, advisory and ATLAS lookups, code comparison, pack writer, cost cap, first live run on a few real notes |
-| V2 | Cited-URL evidence, LlamaIndex passages, LLM judge, offline mode, gold import, planted errors, `tap eval`; first evaluation on `dev_w47` |
+| V2 | Cited-URL evidence, LlamaIndex passages, LLM judge, offline mode, gold import, planted errors, `nuthatch eval`; first evaluation on `dev_w47` |
 | V3 | Review step with LangGraph interrupt, delta request, German summary, research-PR runs, blind adjudication, holdout numbers on `holdout_w48` |
-| Later | pecker-drum attacks the verifier (success: a false claim comes out `verified`); cross-note conflicts through Grove's MCP search |
+| Later | cowbird attacks the verifier (success: a false claim comes out `verified`); cross-note conflicts through Grove's MCP search |

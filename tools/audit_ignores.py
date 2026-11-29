@@ -7,7 +7,7 @@ an ``id``, a non-empty ``reason`` and an ``expires`` date that is today or later
 ``python tools/audit_ignores.py [FILE]`` prints one ``--ignore-vuln=<id>`` per entry, ready for the
 pip-audit command line, or lists the problems and exits with 1.
 
-Dev-only: not part of the ``pecker_tap`` package, standard library only.
+Dev-only: not part of the ``nuthatch`` package, standard library only.
 """
 
 from __future__ import annotations

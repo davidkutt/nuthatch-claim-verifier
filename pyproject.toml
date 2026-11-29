@@ -1,5 +1,5 @@
 [project]
-name = "pecker-tap"
+name = "nuthatch-claim-verifier"
 version = "0.1.0"
 description = "Claim verifier for research notes: checks each claim against primary sources by code."
 readme = "README.md"
@@ -21,7 +21,7 @@ dependencies = [
 ]
 
 [project.scripts]
-tap = "pecker_tap.cli:main"
+nuthatch = "nuthatch.cli:main"
 
 [dependency-groups]
 dev = [
@@ -35,6 +35,9 @@ dev = [
 [build-system]
 requires = ["uv_build>=0.11,<0.14"]
 build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "nuthatch"
 
 [tool.ruff]
 line-length = 100

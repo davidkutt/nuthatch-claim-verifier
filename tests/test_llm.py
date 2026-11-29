@@ -4,10 +4,10 @@ import httpx
 import pytest
 from langchain_openai import ChatOpenAI
 
-from pecker_tap.claims.extract import RunControl, extract_note
-from pecker_tap.config import Price
-from pecker_tap.cost import CostMeter
-from pecker_tap.llm import (
+from nuthatch.claims.extract import RunControl, extract_note
+from nuthatch.config import Price
+from nuthatch.cost import CostMeter
+from nuthatch.llm import (
     MissingApiKeyError,
     ModelSpec,
     ModelSpecError,
@@ -18,7 +18,7 @@ from pecker_tap.llm import (
     refuse_key_as_model_id,
     resolve_openrouter_id,
 )
-from pecker_tap.notes.loader import parse_note
+from nuthatch.notes.loader import parse_note
 
 FAKE_KEY = "sk-or-v1-FAKE-LLM-TEST-not-a-real-key"
 
@@ -51,18 +51,20 @@ def test_asks_for_openrouter_matches_what_a_gate_matches() -> None:
 
 def test_bare_openrouter_takes_the_variable_then_the_default() -> None:
     bare = ModelSpec("openrouter")
-    assert resolve_openrouter_id(bare, {"TAP_OPENROUTER_MODEL": " v/m "}, "d/x") == (
+    assert resolve_openrouter_id(bare, {"NUTHATCH_OPENROUTER_MODEL": " v/m "}, "d/x") == (
         ModelSpec("openrouter", "v/m"),
-        "TAP_OPENROUTER_MODEL",
+        "NUTHATCH_OPENROUTER_MODEL",
     )
-    assert resolve_openrouter_id(bare, {"TAP_OPENROUTER_MODEL": ""}, "d/x") == (
+    assert resolve_openrouter_id(bare, {"NUTHATCH_OPENROUTER_MODEL": ""}, "d/x") == (
         ModelSpec("openrouter", "d/x"),
         "config/defaults.toml",
     )
     explicit = ModelSpec("openrouter", "a/b")
-    assert resolve_openrouter_id(explicit, {"TAP_OPENROUTER_MODEL": "v/m"}, "d/x")[0] == explicit
+    assert (
+        resolve_openrouter_id(explicit, {"NUTHATCH_OPENROUTER_MODEL": "v/m"}, "d/x")[0] == explicit
+    )
     with pytest.raises(ModelSpecError) as raised:
-        resolve_openrouter_id(bare, {"TAP_OPENROUTER_MODEL": "openrouter:v/m"}, "d/x")
+        resolve_openrouter_id(bare, {"NUTHATCH_OPENROUTER_MODEL": "openrouter:v/m"}, "d/x")
     assert "openrouter:v/m" not in str(raised.value)
 
 

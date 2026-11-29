@@ -38,7 +38,7 @@ from typing import Literal, cast
 import httpcore
 import httpx
 
-from pecker_tap.config import HttpConfig, RateLimit
+from nuthatch.config import HttpConfig, RateLimit
 
 FetchErrorKind = Literal[
     "no_source", "unreachable", "blocked", "too_large", "redirect_limit", "bad_record"

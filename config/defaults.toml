@@ -1,7 +1,7 @@
-# pecker-tap defaults (spec, Model and settings; V1 brief). Read by src/pecker_tap/config.py.
+# nuthatch defaults (spec, Model and settings; V1 brief). Read by src/nuthatch/config.py.
 
 [model]
-# Model for a bare `--model openrouter` when TAP_OPENROUTER_MODEL is empty.
+# Model for a bare `--model openrouter` when NUTHATCH_OPENROUTER_MODEL is empty.
 default = "deepseek/deepseek-v4.1-flash"
 max_output_tokens = 4096
 temperature = 0.0
@@ -22,7 +22,7 @@ input_per_mtok = 0.30
 output_per_mtok = 1.20
 
 [http]
-user_agent = "pecker-tap/0.1 (claim verifier; https://github.com/davidkutt/pecker-tap)"
+user_agent = "nuthatch/0.1 (claim verifier; https://github.com/davidkutt/nuthatch-claim-verifier)"
 connect_timeout_s = 10
 read_timeout_s = 20
 # Wall-clock limit for one fetch, redirects and retries included.

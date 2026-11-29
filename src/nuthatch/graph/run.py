@@ -31,19 +31,19 @@ from langgraph.constants import END, START
 from langgraph.graph.state import StateGraph  # pyright: ignore[reportMissingTypeStubs]
 from langgraph.types import Send
 
-from pecker_tap.claims.extract import NoteExtraction, RunControl, assign_claim_ids, extract_note
-from pecker_tap.claims.patterns import find_ids
-from pecker_tap.claims.schema import Claim, TaxonomyClaim, advisory_ids, claim_from_dict
-from pecker_tap.cost import CallRecord, CostMeter, read_ledger
-from pecker_tap.evidence.advisories import lookup_advisory, repo_hints
-from pecker_tap.evidence.atlas import AtlasSource
-from pecker_tap.evidence.http import HttpClient
-from pecker_tap.evidence.records import Lookup
-from pecker_tap.notes.loader import Note, NoteParseError, load_notes
-from pecker_tap.pack.writers import LookupSummary, NotReached, RunInfo, RunResult, write_outputs
-from pecker_tap.verdict.compare import SOURCE_NAMES, ClaimContext, compare_claim
-from pecker_tap.verdict.entry import PackEntry
-from pecker_tap.verdict.findings import missing_facts, named_advisories
+from nuthatch.claims.extract import NoteExtraction, RunControl, assign_claim_ids, extract_note
+from nuthatch.claims.patterns import find_ids
+from nuthatch.claims.schema import Claim, TaxonomyClaim, advisory_ids, claim_from_dict
+from nuthatch.cost import CallRecord, CostMeter, read_ledger
+from nuthatch.evidence.advisories import lookup_advisory, repo_hints
+from nuthatch.evidence.atlas import AtlasSource
+from nuthatch.evidence.http import HttpClient
+from nuthatch.evidence.records import Lookup
+from nuthatch.notes.loader import Note, NoteParseError, load_notes
+from nuthatch.pack.writers import LookupSummary, NotReached, RunInfo, RunResult, write_outputs
+from nuthatch.verdict.compare import SOURCE_NAMES, ClaimContext, compare_claim
+from nuthatch.verdict.entry import PackEntry
+from nuthatch.verdict.findings import missing_facts, named_advisories
 
 CHECKPOINT_FILE = "checkpoint.sqlite"
 EXTRACTIONS_DIR = "extractions"
