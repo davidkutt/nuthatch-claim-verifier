@@ -2,9 +2,9 @@ from typing import Any
 
 import pytest
 
-from pecker_tap.claims.check import check_claim
-from pecker_tap.claims.schema import RejectedClaim, VersionClaim
-from pecker_tap.notes.loader import Note, parse_note
+from nuthatch.claims.check import check_claim
+from nuthatch.claims.schema import RejectedClaim, VersionClaim
+from nuthatch.notes.loader import Note, parse_note
 
 NOTE_TEXT = (
     "---\n"  # 1

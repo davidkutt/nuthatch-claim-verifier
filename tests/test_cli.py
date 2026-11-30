@@ -1,4 +1,4 @@
-"""End-to-end runs of ``tap run`` on the synthetic fixtures (V1 brief, acceptance checks)."""
+"""End-to-end runs of ``nuthatch run`` on the synthetic fixtures (V1 brief, acceptance checks)."""
 
 from __future__ import annotations
 
@@ -15,12 +15,12 @@ import yaml
 from golden import DEFAULT_EXPECTED, compare, find_run
 from langchain_core.messages import BaseMessage
 
-from pecker_tap import cli
-from pecker_tap.claims.prompt import unescape_attr
-from pecker_tap.config import Price
-from pecker_tap.evidence.http import GuardedTransport, ResponseStore
-from pecker_tap.llm import FixtureChatModel, ModelSpec
-from pecker_tap.pack.writers import RunInfo, RunResult
+from nuthatch import cli
+from nuthatch.claims.prompt import unescape_attr
+from nuthatch.config import Price
+from nuthatch.evidence.http import GuardedTransport, ResponseStore
+from nuthatch.llm import FixtureChatModel, ModelSpec
+from nuthatch.pack.writers import RunInfo, RunResult
 
 ROOT = Path(__file__).resolve().parents[1]
 NOTES = ROOT / "fixtures" / "notes"
@@ -230,8 +230,8 @@ def test_a_run_without_out_writes_under_private_runs(
 
 
 def test_highest_exit_code_wins() -> None:
-    from pecker_tap.claims.extract import SectionError
-    from pecker_tap.claims.schema import RejectedClaim
+    from nuthatch.claims.extract import SectionError
+    from nuthatch.claims.schema import RejectedClaim
 
     rejected = RejectedClaim(note_path="a.md", reason="schema")
     failed = SectionError(note_path="a.md", section=0, message="x")
@@ -269,7 +269,7 @@ def test_abbreviated_options_are_refused() -> None:
 def env_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     path = tmp_path / ".env"
     path.write_text(
-        f"OPENROUTER_API_KEY={OPENROUTER_KEY}\nTAP_OPENROUTER_MODEL=vendor/from-env\n"
+        f"OPENROUTER_API_KEY={OPENROUTER_KEY}\nNUTHATCH_OPENROUTER_MODEL=vendor/from-env\n"
         f"GITHUB_TOKEN={GITHUB_TOKEN}\nNVD_API_KEY=nvd-LEAKTEST-key-123456\n"
         "OPENAI_BASE_URL=https://proxy.invalid/v1\n",
         encoding="utf-8",
@@ -300,7 +300,7 @@ def test_a_live_model_unlocks_only_the_model_names(
 ) -> None:
     environ: dict[str, str] = {}
     settings = cli.resolve_settings(_namespace("--model", "openrouter"), environ)
-    assert sorted(environ) == ["OPENROUTER_API_KEY", "TAP_OPENROUTER_MODEL"]
+    assert sorted(environ) == ["NUTHATCH_OPENROUTER_MODEL", "OPENROUTER_API_KEY"]
     assert str(settings.spec) == "openrouter:vendor/from-env"
     err = capsys.readouterr().err
     assert "OPENAI_BASE_URL" in err  # skipped and named
@@ -309,7 +309,7 @@ def test_a_live_model_unlocks_only_the_model_names(
 
 
 def test_environment_beats_env_file(env_file: Path) -> None:
-    environ = {"TAP_OPENROUTER_MODEL": "vendor/from-shell"}
+    environ = {"NUTHATCH_OPENROUTER_MODEL": "vendor/from-shell"}
     settings = cli.resolve_settings(_namespace("--model", "openrouter"), environ)
     assert settings.spec.model_id == "vendor/from-shell"
 

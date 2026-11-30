@@ -2,8 +2,8 @@ from typing import Any
 
 import pytest
 
-from pecker_tap.claims.schema import Claim, claim_from_dict
-from pecker_tap.evidence.records import (
+from nuthatch.claims.schema import Claim, claim_from_dict
+from nuthatch.evidence.records import (
     AdvisoryRecord,
     AffectedPackage,
     AtlasEntry,
@@ -13,9 +13,9 @@ from pecker_tap.evidence.records import (
     Product,
     SourceFailure,
 )
-from pecker_tap.notes.loader import Note, parse_note
-from pecker_tap.verdict.compare import ClaimContext, compare_claim, names_match
-from pecker_tap.verdict.entry import PackEntry, date_matches
+from nuthatch.notes.loader import Note, parse_note
+from nuthatch.verdict.compare import ClaimContext, compare_claim, names_match
+from nuthatch.verdict.entry import PackEntry, date_matches
 
 GHSA = "GHSA-0000-0000-0001"
 CVE = "CVE-2099-0001"

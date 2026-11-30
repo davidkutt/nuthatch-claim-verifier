@@ -19,8 +19,8 @@ from typing import cast
 
 from pydantic import ValidationError
 
-from pecker_tap.claims.patterns import IdKind, canonical, matches
-from pecker_tap.claims.schema import (
+from nuthatch.claims.patterns import IdKind, canonical, matches
+from nuthatch.claims.schema import (
     CLAIM_TYPES,
     VALUE_MODELS,
     Claim,
@@ -28,7 +28,7 @@ from pecker_tap.claims.schema import (
     RejectedClaim,
     claim_from_dict,
 )
-from pecker_tap.notes.loader import Note
+from nuthatch.notes.loader import Note
 
 ID_KINDS: tuple[IdKind, ...] = ("ghsa", "cve", "atlas", "owasp")
 

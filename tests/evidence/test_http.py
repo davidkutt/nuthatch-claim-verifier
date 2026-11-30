@@ -6,8 +6,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from pecker_tap.config import HttpConfig, RateLimit
-from pecker_tap.evidence.http import (
+from nuthatch.config import HttpConfig, RateLimit
+from nuthatch.evidence.http import (
     Fetched,
     FetchError,
     GuardedTransport,
@@ -18,7 +18,7 @@ from pecker_tap.evidence.http import (
     is_public_address,
 )
 
-CONFIG = HttpConfig(user_agent="pecker-tap-test", max_redirects=5, max_retries=2, backoff_s=1.0)
+CONFIG = HttpConfig(user_agent="nuthatch-test", max_redirects=5, max_retries=2, backoff_s=1.0)
 API = "https://api.github.com/advisories/GHSA-0000-0000-0001"
 
 
@@ -335,8 +335,8 @@ async def test_a_key_goes_only_to_its_host_and_never_into_the_cache(tmp_path: Pa
     result = await http.get(API)
     assert isinstance(result, Fetched)
     assert seen == [
-        ("api.github.com", "Bearer ghp_FAKE_TEST_TOKEN_123", "pecker-tap-test"),
-        ("other.example", None, "pecker-tap-test"),
+        ("api.github.com", "Bearer ghp_FAKE_TEST_TOKEN_123", "nuthatch-test"),
+        ("other.example", None, "nuthatch-test"),
     ]
     assert "set-cookie" not in result.headers
     assert result.headers["etag"] == "e"

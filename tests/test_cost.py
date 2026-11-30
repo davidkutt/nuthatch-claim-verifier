@@ -2,8 +2,8 @@ import asyncio
 
 import pytest
 
-from pecker_tap.config import Price
-from pecker_tap.cost import CallRecord, CostCapReachedError, CostMeter, tokens_cost
+from nuthatch.config import Price
+from nuthatch.cost import CallRecord, CostCapReachedError, CostMeter, tokens_cost
 
 PRICE = Price(input_per_mtok=0.30, output_per_mtok=1.20)
 

@@ -20,18 +20,18 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
 from pydantic import BaseModel, ConfigDict
 
-from pecker_tap.claims.check import check_claim
-from pecker_tap.claims.prompt import build_messages, prompt_chars
-from pecker_tap.claims.schema import Claim, ExtractionResult, RejectedClaim, claim_from_dict
-from pecker_tap.cost import (
+from nuthatch.claims.check import check_claim
+from nuthatch.claims.prompt import build_messages, prompt_chars
+from nuthatch.claims.schema import Claim, ExtractionResult, RejectedClaim, claim_from_dict
+from nuthatch.cost import (
     CHARS_PER_TOKEN_ESTIMATE,
     CallRecord,
     CostCapReachedError,
     CostMeter,
     tokens_cost,
 )
-from pecker_tap.llm import EXTRACTION_TOOL
-from pecker_tap.notes.loader import Note, Section
+from nuthatch.llm import EXTRACTION_TOOL
+from nuthatch.notes.loader import Note, Section
 
 StopReason = Literal["cost_cap", "model_setup"]
 

@@ -1,9 +1,12 @@
-# pecker-tap
+# nuthatch
 
-A woodpecker taps bark to find hollow wood. pecker-tap taps research notes: it breaks each note into
-atomic claims, checks every claim against primary sources, and writes a verification pack that says
-what holds, what a primary source contradicts, which official facts are missing, and what can't be
-settled without guessing.
+Nuthatches walk down the trunk head first and see what the others miss. nuthatch walks research notes
+the same way: it breaks each note into atomic claims, checks every claim against primary sources,
+and writes a verification pack that says what holds, what a primary source contradicts, which
+official facts are missing, and what can't be settled without guessing.
+
+The repository is `davidkutt/nuthatch-claim-verifier`; code and docs call it nuthatch (pecker-tap until
+29 November 2026, CLI `tap`).
 
 **Status:** V1 done; V2 is next ([brief](docs/milestones/V2.md)).
 
@@ -14,7 +17,7 @@ article instead of the vendor's timeline, a product guessed from an advisory's t
 belongs to a different product. A second LLM agent checking the first catches some of it, but when
 both run on the same model family their mistakes line up.
 
-pecker-tap is built to be the other kind of second opinion:
+nuthatch is built to be the other kind of second opinion:
 
 - **Code decides where code can.** Advisory IDs, CVSS scores, CWEs, affected versions, fixed versions
   and dates come from official APIs (GitHub advisories, CVE.org, NVD, MITRE ATLAS) and are compared by
@@ -45,7 +48,7 @@ in bash and fish):
 
 ```bash
 uv sync
-uv run tap run --notes fixtures/notes --model fake:fixtures --sources fixtures/http --out /tmp/tap-runs
+uv run nuthatch run --notes fixtures/notes --model fake:fixtures --sources fixtures/http --out /tmp/nuthatch-runs
 ```
 
 It writes `pack.yaml`, `summary.md`, `report.json` and `run.json` into a run folder under the

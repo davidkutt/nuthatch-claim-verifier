@@ -16,18 +16,18 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from typing import cast
 
-from pecker_tap.claims.patterns import find_ids
-from pecker_tap.claims.schema import (
+from nuthatch.claims.patterns import find_ids
+from nuthatch.claims.schema import (
     Claim,
     SeverityClaim,
     VersionClaim,
     WeaknessClaim,
 )
-from pecker_tap.evidence.records import AdvisoryRecord, Lookup
-from pecker_tap.excerpt import CLAIM_LIMIT, escape_excerpt
-from pecker_tap.notes.loader import Note
-from pecker_tap.verdict.compare import SOURCE_NAMES, cvss_for, linked, records_for, resolve_ids
-from pecker_tap.verdict.entry import PackEntry
+from nuthatch.evidence.records import AdvisoryRecord, Lookup
+from nuthatch.excerpt import CLAIM_LIMIT, escape_excerpt
+from nuthatch.notes.loader import Note
+from nuthatch.verdict.compare import SOURCE_NAMES, cvss_for, linked, records_for, resolve_ids
+from nuthatch.verdict.entry import PackEntry
 
 
 def named_advisories(note: Note, claims: Sequence[Claim]) -> list[str]:

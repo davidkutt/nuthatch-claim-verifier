@@ -5,16 +5,16 @@ import yaml
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
 
-from pecker_tap.claims.extract import (
+from nuthatch.claims.extract import (
     NoteExtraction,
     RunControl,
     assign_claim_ids,
     extract_note,
 )
-from pecker_tap.config import Price
-from pecker_tap.cost import CostMeter
-from pecker_tap.llm import FixtureChatModel
-from pecker_tap.notes.loader import load_notes
+from nuthatch.config import Price
+from nuthatch.cost import CostMeter
+from nuthatch.llm import FixtureChatModel
+from nuthatch.notes.loader import load_notes
 
 NOTE = (
     "# Quillmoss SDK\n"  # 1

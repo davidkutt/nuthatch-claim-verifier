@@ -21,9 +21,9 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from typing import TypeIs, cast
 
-from pecker_tap.claims.patterns import GITHUB_ADVISORY_URL, canonical, find_ids, matches
-from pecker_tap.evidence.http import Fetched, FetchError, FetchResult, HttpClient
-from pecker_tap.evidence.records import (
+from nuthatch.claims.patterns import GITHUB_ADVISORY_URL, canonical, find_ids, matches
+from nuthatch.evidence.http import Fetched, FetchError, FetchResult, HttpClient
+from nuthatch.evidence.records import (
     AdvisoryRecord,
     AffectedPackage,
     Cvss,

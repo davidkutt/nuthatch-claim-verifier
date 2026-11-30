@@ -27,8 +27,8 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
-from pecker_tap.claims.patterns import advisory_kind, canonical
-from pecker_tap.claims.schema import (
+from nuthatch.claims.patterns import advisory_kind, canonical
+from nuthatch.claims.schema import (
     Claim,
     DateClaim,
     IdentifierClaim,
@@ -39,17 +39,17 @@ from pecker_tap.claims.schema import (
     WeaknessClaim,
     advisory_ids,
 )
-from pecker_tap.evidence.records import (
+from nuthatch.evidence.records import (
     AdvisoryRecord,
     AffectedPackage,
     Cvss,
     Lookup,
     SourceFailure,
 )
-from pecker_tap.excerpt import CLAIM_LIMIT, escape_excerpt
-from pecker_tap.notes.loader import Note
-from pecker_tap.verdict.entry import ConflictValue, PackEntry, Reason, Status, date_matches, utc_day
-from pecker_tap.verdict.versions import same_range, same_version
+from nuthatch.excerpt import CLAIM_LIMIT, escape_excerpt
+from nuthatch.notes.loader import Note
+from nuthatch.verdict.entry import ConflictValue, PackEntry, Reason, Status, date_matches, utc_day
+from nuthatch.verdict.versions import same_range, same_version
 
 SOURCE_NAMES = {
     "github_global": "GitHub global advisory",

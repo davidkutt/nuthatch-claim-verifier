@@ -10,7 +10,7 @@ the settings and config digests and model-call latencies. A mismatch prints a di
 ``--update`` rewrites the golden files from the run (normalised the same way). Only use it on
 purpose, and say why in the pull request that changes them.
 
-Dev-only: not part of the ``pecker_tap`` package.
+Dev-only: not part of the ``nuthatch`` package.
 """
 
 from __future__ import annotations

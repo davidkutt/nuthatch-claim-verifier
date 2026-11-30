@@ -1,4 +1,4 @@
-"""Read named settings from a local ``.env`` file (spec; pecker-drum ADR 0007).
+"""Read named settings from a local ``.env`` file (spec; cowbird ADR 0007).
 
 Only the names the caller asks for are taken from the file; every other entry is skipped. A
 non-empty value already in the environment wins over the file, an empty one counts as unset.

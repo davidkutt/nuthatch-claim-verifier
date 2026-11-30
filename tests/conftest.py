@@ -7,9 +7,9 @@ from collections.abc import Generator
 
 import pytest
 
-from pecker_tap.netguard import allow_network, block_network
+from nuthatch.netguard import allow_network, block_network
 
-LIVE_SETTINGS = ("OPENROUTER_API_KEY", "TAP_OPENROUTER_MODEL", "GITHUB_TOKEN", "NVD_API_KEY")
+LIVE_SETTINGS = ("OPENROUTER_API_KEY", "NUTHATCH_OPENROUTER_MODEL", "GITHUB_TOKEN", "NVD_API_KEY")
 
 
 @pytest.fixture(autouse=True)
@@ -34,7 +34,7 @@ def _no_live_settings(
     """
     saved = {name: os.environ.pop(name, None) for name in LIVE_SETTINGS}
     monkeypatch.setattr(
-        "pecker_tap.cli.ENV_FILE", tmp_path_factory.getbasetemp() / "no-such-dir" / ".env"
+        "nuthatch.cli.ENV_FILE", tmp_path_factory.getbasetemp() / "no-such-dir" / ".env"
     )
     try:
         yield

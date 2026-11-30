@@ -1,9 +1,9 @@
 from test_compare import CVE, CVE_ORG, GHSA, GLOBAL, REPO
 
-from pecker_tap.claims.schema import claim_from_dict
-from pecker_tap.evidence.records import Lookup
-from pecker_tap.notes.loader import parse_note
-from pecker_tap.verdict.findings import missing_facts, named_advisories
+from nuthatch.claims.schema import claim_from_dict
+from nuthatch.evidence.records import Lookup
+from nuthatch.notes.loader import parse_note
+from nuthatch.verdict.findings import missing_facts, named_advisories
 
 
 def lookups() -> dict[str, Lookup]:

@@ -2,7 +2,7 @@
 
 Runtime dependencies (pinned to a minor version in `pyproject.toml`). All direct dependencies use
 permissive licences (MIT, Apache-2.0, BSD, ISC). Unmodified transitive dependencies under MPL-2.0
-are allowed, as in pecker-drum (its ADR 0005).
+are allowed, as in cowbird (its ADR 0005).
 
 | Package | Licence | Why |
 | --- | --- | --- |
@@ -44,7 +44,7 @@ Two other transitive licences are permissive but not in the list above: `typing-
 ## CI tools (not dependencies)
 
 CI runs two tools through `uvx`, each in a throwaway environment. They are not project
-dependencies: they are not in `pyproject.toml` or `uv.lock`, and they never ship with pecker-tap.
+dependencies: they are not in `pyproject.toml` or `uv.lock`, and they never ship with nuthatch.
 
 | Tool | Version | Licence | Why |
 | --- | --- | --- | --- |

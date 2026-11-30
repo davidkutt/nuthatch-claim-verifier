@@ -25,7 +25,7 @@ from pydantic import (
     model_validator,
 )
 
-from pecker_tap.claims.patterns import CWE, canonical, matches
+from nuthatch.claims.patterns import CWE, canonical, matches
 
 ClaimType = Literal[
     "identifier",

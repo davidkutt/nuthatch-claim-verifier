@@ -1,4 +1,4 @@
-"""Escaped hostile text for packs and reports (adapted from pecker-drum).
+"""Escaped hostile text for packs and reports (adapted from cowbird).
 
 Text from notes, model output and sources is data. Every excerpt is escaped and capped: invisible
 and control characters are shown as ``\\uXXXX`` escapes, and the characters that could break out of

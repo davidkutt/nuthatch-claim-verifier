@@ -21,7 +21,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from pecker_tap.config import Price
+from nuthatch.config import Price
 
 CHARS_PER_TOKEN_ESTIMATE = 3
 

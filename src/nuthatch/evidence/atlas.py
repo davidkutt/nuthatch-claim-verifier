@@ -24,10 +24,10 @@ from typing import cast
 import yaml
 from pydantic import ValidationError
 
-from pecker_tap.claims.patterns import canonical, find_ids, matches
-from pecker_tap.config import AtlasPin
-from pecker_tap.evidence.http import Fetched, HttpClient
-from pecker_tap.evidence.records import AtlasEntry, AtlasResult, Lookup, SourceFailure
+from nuthatch.claims.patterns import canonical, find_ids, matches
+from nuthatch.config import AtlasPin
+from nuthatch.evidence.http import Fetched, HttpClient
+from nuthatch.evidence.records import AtlasEntry, AtlasResult, Lookup, SourceFailure
 
 PINS_FILE = "pins.toml"
 

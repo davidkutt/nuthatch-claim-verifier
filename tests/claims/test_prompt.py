@@ -1,11 +1,11 @@
-from pecker_tap.claims.prompt import (
+from nuthatch.claims.prompt import (
     build_messages,
     escape_attr,
     escape_data,
     section_prompt,
     unescape_attr,
 )
-from pecker_tap.notes.loader import parse_note
+from nuthatch.notes.loader import parse_note
 
 
 def test_own_tags_inside_data_are_escaped_in_any_case() -> None:

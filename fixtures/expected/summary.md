@@ -1,4 +1,4 @@
-# pecker-tap summary
+# nuthatch summary
 
 - Run: `<run_id>` (finished)
 - Model: `fake:fixtures`

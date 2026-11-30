@@ -1,16 +1,16 @@
-"""Command line: ``tap run`` (V1 brief, deliverables 10 and 12).
+"""Command line: ``nuthatch run`` (V1 brief, deliverables 10 and 12).
 
-``tap run --notes <dir> [--paths <glob>...] --model <m> [--sources <dir>] [--online] [--out <dir>]
-[--max-cost <usd>] [--resume <run_id>]``
+``nuthatch run --notes <dir> [--paths <glob>...] --model <m> [--sources <dir>] [--online]
+[--out <dir>] [--max-cost <usd>] [--resume <run_id>]``
 
 - ``--model`` is required. ``fake:fixtures``, ``fake:invent`` and ``fake:inject`` never touch the
   network; ``openrouter`` and ``openrouter:<id>`` are live models.
 - ``--online`` lets the HTTP client reach the network; without it evidence comes only from
   ``--sources``. The two live switches are separate, so a gate can match either.
 - ``./.env`` is opened only when a live switch is set, and each switch unlocks only its own names:
-  ``--model openrouter`` reads ``OPENROUTER_API_KEY`` and ``TAP_OPENROUTER_MODEL``; ``--online``
-  reads ``GITHUB_TOKEN`` and ``NVD_API_KEY``. The environment beats ``.env``. Values never appear in
-  output (pecker-drum ADR 0007).
+  ``--model openrouter`` reads ``OPENROUTER_API_KEY`` and ``NUTHATCH_OPENROUTER_MODEL``;
+  ``--online`` reads ``GITHUB_TOKEN`` and ``NVD_API_KEY``. The environment beats ``.env``. Values
+  never appear in output (cowbird ADR 0007).
 - ``--out`` is the parent of run folders (default ``private/runs/``).
 - ``--resume <run_id>`` continues a stopped run; it needs the original flags (the settings digest
   is checked), so live switches stay visible on the command line.
@@ -38,14 +38,14 @@ from pathlib import Path
 import httpx
 from langchain_core.language_models import BaseChatModel
 
-from pecker_tap import __version__
-from pecker_tap.config import Config, ConfigError, Price, config_digest, load_config
-from pecker_tap.cost import CostMeter, read_ledger
-from pecker_tap.envfile import EnvFileError, EnvFileResult, load_env_file
-from pecker_tap.evidence.atlas import AtlasSource
-from pecker_tap.evidence.http import HttpClient
-from pecker_tap.graph.run import LEDGER_FILE, RunDeps, run_graph
-from pecker_tap.llm import (
+from nuthatch import __version__
+from nuthatch.config import Config, ConfigError, Price, config_digest, load_config
+from nuthatch.cost import CostMeter, read_ledger
+from nuthatch.envfile import EnvFileError, EnvFileResult, load_env_file
+from nuthatch.evidence.atlas import AtlasSource
+from nuthatch.evidence.http import HttpClient
+from nuthatch.graph.run import LEDGER_FILE, RunDeps, run_graph
+from nuthatch.llm import (
     OPENROUTER_KEY_ENV,
     OPENROUTER_MODEL_ENV,
     MissingApiKeyError,
@@ -58,10 +58,10 @@ from pecker_tap.llm import (
     refuse_key_as_model_id,
     resolve_openrouter_id,
 )
-from pecker_tap.netguard import block_network
-from pecker_tap.notes.loader import notes_sha
-from pecker_tap.pack.writers import RunInfo, RunResult, counts, write_outputs, write_run_record
-from pecker_tap.verdict.entry import STATUSES
+from nuthatch.netguard import block_network
+from nuthatch.notes.loader import notes_sha
+from nuthatch.pack.writers import RunInfo, RunResult, counts, write_outputs, write_run_record
+from nuthatch.verdict.entry import STATUSES
 
 EXIT_OK = 0
 EXIT_FINDINGS = 1
@@ -95,11 +95,11 @@ class SetupError(RuntimeError):
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="tap",
+        prog="nuthatch",
         description="Checks research notes claim by claim against primary sources.",
         allow_abbrev=False,
     )
-    parser.add_argument("--version", action="version", version=f"tap {__version__}")
+    parser.add_argument("--version", action="version", version=f"nuthatch {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run", help="verify a selection of notes", allow_abbrev=False)
     run.add_argument("--notes", required=True, type=Path, help="notes checkout (read-only)")
@@ -125,7 +125,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _warn(message: str) -> None:
-    print(f"tap: {message}", file=sys.stderr)
+    print(f"nuthatch: {message}", file=sys.stderr)
 
 
 def _warn_about_env_file(result: EnvFileResult, names: Sequence[str]) -> None:
@@ -327,7 +327,7 @@ def _run(args: argparse.Namespace) -> int:
     atlas = AtlasSource(http, settings.config.atlas, settings.config.http.size_cap("atlas"))
     info = RunInfo(
         run_id=run_id,
-        tool=f"pecker-tap {__version__}",
+        tool=f"nuthatch {__version__}",
         started_at=previous.started_at if previous else now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         checked_on=previous.checked_on if previous else now.date().isoformat(),
         notes_dir=str(settings.notes),

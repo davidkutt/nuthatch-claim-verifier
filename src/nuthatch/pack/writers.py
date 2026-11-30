@@ -21,12 +21,12 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
-from pecker_tap.claims.extract import SectionError
-from pecker_tap.claims.schema import RejectedClaim
-from pecker_tap.cost import CallRecord
-from pecker_tap.excerpt import code_span, escape_excerpt
-from pecker_tap.notes.loader import NoteParseError
-from pecker_tap.verdict.entry import REASONS, STATUSES, PackEntry
+from nuthatch.claims.extract import SectionError
+from nuthatch.claims.schema import RejectedClaim
+from nuthatch.cost import CallRecord
+from nuthatch.excerpt import code_span, escape_excerpt
+from nuthatch.notes.loader import NoteParseError
+from nuthatch.verdict.entry import REASONS, STATUSES, PackEntry
 
 RunState = Literal["running", "finished", "interrupted", "cost_cap", "model_setup"]
 QUOTE_LIMIT = 200
@@ -151,7 +151,7 @@ def summary_markdown(info: RunInfo, result: RunResult) -> str:
     numbers = counts(result)
     by_status = Counter(e.status for e in result.entries)
     lines = [
-        "# pecker-tap summary",
+        "# nuthatch summary",
         "",
         f"- Run: {_span(info.run_id)} ({info.state})",
         f"- Model: {_span(info.model)}",

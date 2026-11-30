@@ -1,7 +1,7 @@
 {
   "run": {
     "run_id": "<run_id>",
-    "tool": "pecker-tap 0.1.0",
+    "tool": "nuthatch 0.1.0",
     "state": "finished",
     "started_at": "<timestamp>",
     "finished_at": "<timestamp>",
