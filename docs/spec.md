@@ -346,4 +346,4 @@ customers, David's employer.
 | V1 | Skeleton, CI, notes loader, claim extraction, advisory and ATLAS lookups, code comparison, pack writer, cost cap, first live run on a few real notes |
 | V2 | Cited-URL evidence, LlamaIndex passages, LLM judge, offline mode, gold import, planted errors, `nuthatch eval`; first evaluation on `dev_w47` |
 | V3 | Review step with LangGraph interrupt, delta request, German summary, research-PR runs, blind adjudication, holdout numbers on `holdout_w48` |
-| Later | cowbird attacks the verifier (success: a false claim comes out `verified`); cross-note conflicts through Grove's MCP search |
+| Later | cowbird attacks the verifier (success: a false claim comes out `verified`); cross-note conflicts through a per-run index of the checkout (verified notes only, built at the run's SHA; no Grove, no QMD) |
