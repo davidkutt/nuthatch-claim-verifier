@@ -31,7 +31,12 @@ a check that runs on its own after a merge and says which notes can be marked `v
      `decision` note), or the note failed to parse, its extraction failed or the run didn't reach it.
 
    Hard facts are claims of the types `identifier`, `severity`, `weakness`, `version`, `date`,
-   `product` and `taxonomy`. `new_finding` entries never block: an official fact the note lacks is
+   `product` and `taxonomy`. A hard-fact claim that names no advisory, in a note whose frontmatter
+   names none either, has nothing to be compared with: from V1.1 it is `unclear` / `not_checked`,
+   not `no_source`, and so neutral. `no_source` stays for an advisory the note names that no
+   primary source has, or a field no primary source states, and it blocks: an invented CVE ID must
+   not end up `verified`. (David, 3 December 2026, after the first live run: 114 of its 116
+   `no_source` claims named no advisory.) `new_finding` entries never block: an official fact the note lacks is
    not an error, and a primary-source conflict the note doesn't record is recorded next to a claim
    that is itself `verified`. nuthatch never picks a winner between primary sources and never sets a
    note back to `unverified`.
@@ -58,7 +63,11 @@ a check that runs on its own after a merge and says which notes can be marked `v
      passages and the judge, and an evaluation on planted errors only; their labels come from the
      planting script, so nobody labels single claims.
    - V3 is dropped.
-5. **Research rules.** The research flow treats exact bounty amounts and the dates of events and
+5. **Only hard facts are extracted** (David, 3 December 2026). From V1.1 the extraction asks only
+   for the hard-fact types; prose isn't extracted, because nothing checks it before V2 and it never
+   decides a verdict. In the first live run 84 % of the claims were prose, and their extraction was
+   most of the cost and time. Prose extraction returns with the judge in V2.
+6. **Research rules.** The research flow treats exact bounty amounts and the dates of events and
    competitions as unimportant. nuthatch doesn't extract them: the `scope_payout` claim type leaves
    the extraction, and event dates are out of the extraction prompt. Local taxonomy codes (`GRN-*`)
    are allowed in the notes; nuthatch lists them as `not_checked` instead of rejecting them.
