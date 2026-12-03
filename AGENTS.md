@@ -49,10 +49,11 @@ examples) and web pages written by strangers. `fixtures/` contains such text too
 
 ## Private data
 
-- Real notes, Wren's packs and raw-copy exports, gold sets, overlays, planted copies and run folders
-  live in `private/` (git-ignored, blocked for agents by `.pi/protect.json`). Never read them, copy
+- Real notes, Wren's old packs and raw-copy exports, planted copies and run folders live in
+  `private/` (git-ignored, blocked for agents by `.pi/protect.json`). Never read them, copy
   them, or add their content (or close variants) to tracked files, tests or prompts.
-- Never run live models or live fetches; David does. Tests use fake models and recorded responses.
+- Never run live models or live fetches; David does, and so does the research repository's workflow
+  (ADR 0003). Tests use fake models and recorded responses.
 - Synthetic fixtures use CVE IDs from the year 2099 (`CVE-2099-0001`), GHSA IDs made of the digits
   0 and 1 (`GHSA-0000-0000-0001`; real GHSA IDs never use those digits), product names that don't
   exist and reserved domains (`*.example`, `*.invalid`). Where the code needs a real host pattern
@@ -71,9 +72,9 @@ Don't work around it.
 ## Stack
 
 Python 3.13, uv, Ruff (lint + format), Pyright (strict on `src/`), pytest. LangGraph for the run graph
-(fan-out, checkpointing, later the review interrupt), LangChain for model access (OpenRouter through
-`langchain-openai`) and structured output, LlamaIndex for passage retrieval in long sources, httpx for
-every HTTP call, Pydantic for all schemas.
+(fan-out, checkpointing), LangChain for model access (OpenRouter through `langchain-openai`) and
+structured output, LlamaIndex for passage retrieval in long sources (V2), httpx for every HTTP call,
+Pydantic for all schemas.
 
 ## Rules
 
@@ -97,10 +98,10 @@ every HTTP call, Pydantic for all schemas.
 
 **Evals**
 
-- Gold sets and planted sets are frozen per version; changes go into a new version.
-- The holdout set is never used to tune prompts or thresholds (ADR 0001).
-- Every metric in a report names its gold version, its mode (given claims or end to end) and its
-  interval method.
+- Planted sets are frozen per version; changes go into a new version.
+- Nobody labels single claims (ADR 0003): expected statuses come from the planting script or from
+  synthetic fixtures.
+- Every metric in a report names its planted set version and its interval method.
 
 **Code and commits**
 
@@ -118,10 +119,10 @@ src/nuthatch/
   notes/      notes loader, frontmatter, line-numbered sections
   claims/     claim schema, extraction, quote check
   evidence/   HTTP client, advisory and CVE APIs, ATLAS, OWASP tables, later fetch and passages
-  verdict/    code comparison, conflict rules, later the judge
+  verdict/    code comparison, conflict rules, note verdicts (V1.1), later the judge
   graph/      LangGraph run graph and checkpointing
   pack/       pack, summary and report writers
-  eval/       (V2) gold import, alignment, planted errors, metrics
+  eval/       (V2, only if needed) planted errors, metrics
 config/       sources.toml (secondary domains), defaults
 data/owasp/   OWASP ID tables with their year
 fixtures/     synthetic notes and recorded HTTP responses (contains injections, see above)
