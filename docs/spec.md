@@ -1,42 +1,49 @@
 # nuthatch spec
 
 Status: draft, 23 November 2026. Written in the planning chat before V1; V1 added what the build
-decided (claim values, comparison details, run folder, resume) and ADR 0002.
+decided (claim values, comparison details, run folder, resume) and ADR 0002. Reworked on 3 December
+2026 for the rebuilt research flow (ADR 0003): note verdicts and a CI mode in V1.1, no review step,
+no evaluation against human labels. Parts marked V1.1 or V2 describe planned behaviour.
 
 ## Purpose
 
 Check research notes claim by claim against primary sources, the way a careful reviewer would, and
 say for each claim what holds, what a primary source contradicts, which official facts are missing,
-and what can't be settled without guessing. The output is a verification pack that David reviews;
-the verifier never edits notes.
+and what can't be settled without guessing. The output is a verification pack and, from V1.1, a
+verdict per note; the verifier never edits notes.
 
-The notes are David's private Markdown knowledge base on AI security and bug bounty work. A research
-bot (Magpie) writes new notes into an inbox; a verification bot (Wren, Grok-based) checks them claim by
-claim; David decides and promotes. nuthatch is a second, independent verifier:
+The notes are David's private Markdown knowledge base on AI security and bug bounty work. Research
+bots (Grok-based) write notes through pull requests into the research repository, and a workflow
+there merges them when the repository's gate passes. Every note carries `status: unverified |
+verified`. David reads the findings in chat; he doesn't review the repository, pull request diffs or
+single facts. nuthatch is the automatic fact check (ADR 0003): after a merge, a workflow in the
+research repository runs it on the notes that changed and marks a note `verified` when nuthatch
+confirms its hard facts and nothing contradicts them.
 
-- **Different model family** than the research bot, so its mistakes don't line up with the bot's.
+- **Different model family** than the research bots, so its mistakes don't line up with theirs.
 - **Code where code can decide.** Advisory IDs, scores, CWEs, versions and dates come from official
-  APIs and are compared by code. An LLM judges only wording.
-- **Measured.** Every claim of past runs has a human verdict, so the verifier gets numbers: how many
-  real contradictions it catches, how often it cries wolf, how often it says "unclear", what it costs.
+  APIs and are compared by code. An LLM judges only wording (V2).
+- **Measured.** Planted errors in copies of real notes give numbers without anybody labelling single
+  claims: how many wrong facts it catches, how often it cries wolf, how often it says "unclear",
+  what it costs.
 
 A woodpecker taps bark to find hollow wood. Same job.
 
 ## Inputs and outputs
 
-**Input:** a local checkout of the notes repository (read-only), a selection of notes (paths, or the
-notes changed in a git range such as a research PR), and a model. The run records the checkout's
+**Input:** a local checkout of the notes repository (read-only), a selection of notes (paths, or
+from V1.1 the notes changed in a git range such as a merge of a research PR), and a model. The run records the checkout's
 commit SHA. The verifier never writes to that checkout and never talks to GitHub with write access.
 
 **Output** (one folder per run, default `private/runs/<run_id>/`):
 
 | File | Content |
 | --- | --- |
-| `pack.yaml` | One entry per claim (schema below). Compatible with Wren's per-claim YAML, plus extra fields. |
-| `summary.md` | Counts per status, contradictions, new findings, unclear claims with reasons. German from V3. |
+| `pack.yaml` | One entry per claim (schema below). Field names follow the old Wren bot's per-claim YAML, plus extra fields. |
+| `summary.md` | Counts per status, contradictions, new findings, unclear claims with reasons; from V1.1 the note verdicts. |
 | `report.json` | Everything in machine-readable form, including per-call model usage and cost. |
 | `run.json` | Run record: notes SHA, selection, model, settings digest, timings, errors. |
-| `delta.md` (V3) | Corrections David approved, as a request to the research bot. |
+| `verdicts.json` (V1.1) | One verdict per selected note (see Note verdicts); the research workflow reads it. |
 | `cache/` | Every HTTP response the run used, in the `--sources` format, so the run can be replayed. |
 | `extractions/` | One file per note whose extraction finished; `--resume` reuses them. |
 | `calls.jsonl` | Every model call, written the moment it returns (cost meter and report read it). |
@@ -49,7 +56,8 @@ settings digest (`20261123T120000Z-1a2b3c`).
 **Exit codes:** 0 finished; 1 finished with rejected claims, notes that failed to parse or failed
 model calls; 2 setup error (including an OpenRouter endpoint that refuses the run's settings);
 3 stopped by the cost cap (partial pack written); 130 interrupted by Ctrl-C (resumable). When several
-apply, the highest wins.
+apply, the highest wins. With `--ci` (V1.1) only setup errors fail: 2 for a setup error, otherwise 0,
+because the check in the research workflow must never block.
 
 ## Claims
 
@@ -78,7 +86,7 @@ unknown fields are rejected:
 | `version` | exactly one of `fixed`, `affected` (a range in comparator form, `>= 2.0.0, < 3.8.0`) or `no_fix: true`; `package` if the note names it |
 | `date` | `kind` (published, updated, fixed, disclosed, reported) and `date` (`YYYY`, `YYYY-MM` or `YYYY-MM-DD`, as precise as the note) |
 | `product` | at least one of `product`, `vendor`, `package` |
-| `taxonomy` | `framework` (atlas or owasp), `id`, `name`, `tactic` |
+| `taxonomy` | `framework` (atlas, owasp, or from V1.1 local for `GRN-*` codes), `id`, `name`, `tactic` |
 | `scope_payout`, `prose`, `decision` | `null` |
 
 | Type | Examples | Checked by |
@@ -89,10 +97,10 @@ unknown fields are rejected:
 | `version` | affected range, fixed version, "no fix yet" | code |
 | `date` | published, fixed, disclosed, reported | code, else judge |
 | `product` | the affected product or package, the vendor | code where an API names it, else judge |
-| `taxonomy` | ATLAS IDs and names (version pinned), OWASP IDs with year | code (ATLAS YAML, OWASP tables) |
-| `scope_payout` | bounty scope, payout figures, program rules | judge, official program page only |
+| `taxonomy` | ATLAS IDs and names (version pinned), OWASP IDs with year; local `GRN-*` codes | code (ATLAS YAML, OWASP tables); local codes never (`not_checked`) |
+| `scope_payout` | bounty scope, payout figures, program rules | not extracted from V1.1 (ADR 0003: bounty amounts are unimportant) |
 | `prose` | what a write-up or spec says | judge |
-| `decision` | items the note marks as David's decision | never checked; listed as decisions |
+| `decision` | items an old note marks as David's decision | never checked; listed as decisions |
 
 **Extraction** is an LLM step with structured output, one call per note section (a forced tool call
 with a flat, permissive schema). Code then checks each claim on its own, and the first failing check
@@ -100,12 +108,15 @@ names the rejection: the shape (unknown fields rejected), a known `type`, `lines
 `quote` an exact substring of those lines, every ID in `entities` and in the value matching its
 pattern **and written in the note**, every URL in `entities` and `cited_urls` written in the note,
 and the typed value. So the extractor can't invent claims, IDs or sources. Rejected claims are
-listed in the report, never kept. Notes marked `decision: awaiting-david` yield one `decision` entry
-per section without a model call.
+listed in the report, never kept. Notes marked `decision: awaiting-david` (only in notes from before
+the research flow was rebuilt) yield one `decision` entry per section without a model call. From
+V1.1 the extraction leaves out what the research flow calls unimportant (ADR 0003): bounty amounts
+and the dates of events, competitions and deadlines. A `scope_payout` claim the model returns anyway
+is skipped and counted, not rejected.
 
 ## Statuses
 
-The four statuses of Wren's packs, with the same meaning, plus reasons and conflicts:
+The four statuses of the old Wren bot's packs, with the same meaning, plus reasons and conflicts:
 
 | Status | Meaning |
 | --- | --- |
@@ -133,6 +144,29 @@ Rules that decide between them:
    advisory (numbered in note order) listing every missing field among severity and score, fixed
    version or "no fix", CWE, and the CVE/GHSA alias. Dates are not reported this way; a record has
    too many of them to be useful.
+
+### Note verdicts (V1.1)
+
+The research workflow needs one answer per note, not per claim (ADR 0003). After `collect`, every
+selected note gets a verdict:
+
+| Verdict | When |
+| --- | --- |
+| `verified` | At least one hard fact of the note was decided, every decided hard fact is `verified`, and no claim of the note is `contradicted` or `unclear` for a reason other than `not_checked`. |
+| `not_verified` | A claim of the note is `contradicted`, or `unclear` with reason `unreachable`, `secondary_only`, `ambiguous` or `no_source`. |
+| `no_verdict` | Nothing was decided (`no_hard_fact`: only prose or `not_checked` claims), a `decision_note`, a `parse_error`, `extraction_failed`, or the run stopped before the note (`not_reached`). |
+
+- Hard facts are claims of the types `identifier`, `severity`, `weakness`, `version`, `date`,
+  `product` and `taxonomy`. From V2, claims the judge decides count the same way.
+- Prose, descriptions and examples ride along: until V2 nobody checks them, and they don't block.
+- `new_finding` entries never block (rule 6): a missing official fact is not an error, and an
+  unrecorded conflict sits next to a claim that is itself `verified`.
+- Rejected and skipped claims don't count either way.
+- nuthatch never sets a note back to `unverified`; it only says which notes may be lifted.
+
+`verdicts.json` lists the notes in note order with `note_path`, `verdict`, `status_before` (the
+note's `status` as the loader read it), `hard_facts` (decided hard-fact claims), counts per status,
+and `blocking` (claim IDs with status and reason) or `reason` for `no_verdict`.
 
 ### Pack entry
 
@@ -213,10 +247,8 @@ fetched once per run, and its sha256 and `collection.version` must match the pin
 (`pins.toml`, ADR 0002).
 
 **No network by default.** Without `--online`, evidence comes only from `--sources <dir>`: recorded
-fixtures, the cache of an earlier run, or a source snapshot with a manifest (`manifest.csv`: path,
-original_url, fetched_at, http_status, method, sha256, claim_ids). The manifest is the format of
-Wren's raw-copy export, so an evaluation can use exactly the pages Wren saw. A source that isn't there
-gives `unclear` with reason `no_source`. `--online` lets the HTTP client reach the network; every
+fixtures or the cache of an earlier run. A source that isn't there gives `unclear` with reason
+`no_source`. `--online` lets the HTTP client reach the network; every
 response is cached in the run folder and can be replayed as `--sources` later. A live model and live
 fetching are separate switches (`--model openrouter`, `--online`), so a gate can match either.
 
@@ -229,11 +261,12 @@ load_notes ──> extract (per note) ──> fan out per claim (Send)
                  structured type                      prose or no API answer
                  api_lookup ──> compare (code)        fetch ──> passages (LlamaIndex) ──> judge (LLM)
                        └─────────────────┬─────────────────┘
-                                      collect ──> write_pack ──> [V3] review (interrupt) ──> write_delta
+                                      collect ──> note verdicts (V1.1) ──> write_pack
 ```
 
-- A SQLite checkpointer saves every step: a stopped run resumes, and from V3 the review step waits
-  for David's answers for as long as it takes.
+- The prose branch (fetch, passages, judge) comes with V2, and only if V1.1 isn't enough (ADR 0003).
+  Until then prose claims are `unclear` / `not_checked`.
+- A SQLite checkpointer saves every step, so a stopped run resumes.
 - Concurrency is limited per host (API rate limits) and per model.
 - V1 runs `load_notes -> extract (Send per note) -> number_claims -> api_lookup (Send per GHSA and
   ATLAS ID) -> lookup_cve (Send per CVE ID) -> compare (Send per claim) -> collect -> write_pack`.
@@ -285,56 +318,43 @@ written by strangers. Both are data.
 Planning estimate for DeepSeek V4.1 Flash (23 November 2026, list prices): about 0.10 to 0.30 USD per
 100 claims, depending on provider and time of day. The first live run replaces this with real numbers.
 
+**In the research workflow** (ADR 0003, V1.1) nuthatch runs live after every merge: the OpenRouter key
+is an Actions secret of the private research repository, the cap applies per run, and a monthly limit
+sits on the OpenRouter key itself. `GITHUB_TOKEN` stays read-only for public data.
+
 ## Evaluation
 
-The point of the project is that its quality is measured, not asserted. ADR 0001 records why the
-labels are David's verdicts and not Wren's.
+The point of the project is that its quality is measured, not asserted. In the research flow nobody
+labels single claims (ADR 0003, which supersedes ADR 0001), so the numbers come from errors whose
+answer is known in advance. Evaluation is part of V2 and comes only if V2 does.
 
-**Data** (private, frozen per version, under `private/gold/`):
-
-| Set | Content | Use |
-| --- | --- | --- |
-| `dev_w47` | The 2026-W47 notes as they stood when Wren checked them; Wren's per-claim statuses with David's decisions applied (about 200 labelled claims, about 10 contradictions) | Building and tuning |
-| `holdout_w48` | The 2026-W48 notes at the research PR's merge commit; labels once Wren's pack and David's decisions exist | Final numbers only, once per version; never used to tune prompts |
-| `planted_*` | Copies of verified notes with one fact changed each (below) | Recall on contradictions |
-
-**Label import:** `nuthatch gold import` reads Wren's pack YAML (both shapes in use) and an overlay file
-with David's decisions (accepted, or overridden with the correct status and value) and writes the
-gold set. Public code, tested with synthetic packs; David runs it on the private packs.
-
-**Two modes:**
-
-- **Given claims:** the gold set's claim list goes straight to evidence and judging. This measures
-  the checking itself, claim for claim, with nothing lost to extraction.
-- **End to end:** the verifier extracts its own claims; code aligns them to gold claims by note,
-  line overlap and entities; the report lists unmatched claims both ways. This measures the whole
-  tool, including what extraction misses.
-
-**Planted errors** (`nuthatch plant`): about 10 real contradictions are too few to measure how many get
-caught; one miss moves the rate by ten points. So copies of verified notes get exactly one fact
-changed each, of the kinds that slip through in practice: a fixed version, a date, a score, a CWE,
-the product (taken from a title instead of the affected-products list), an identifier that belongs to
-another product, a primary source replaced by a secondary one. Each copy records the change; the
-expected status of the changed claim is `contradicted`. Unchanged copies run alongside as controls.
-Fixed seed, private, never in this repo.
+**Planted errors** (`nuthatch plant`, V2): copies of verified notes get exactly one fact changed
+each, of the kinds that slip through in practice: a fixed version, a date, a score, a CWE, the product
+(taken from a title instead of the affected-products list), an identifier that belongs to another
+product, a primary source replaced by a secondary one, and with the judge a sentence that contradicts
+the cited source. Each copy records the change; the expected status of the changed claim is
+`contradicted` and the expected note verdict `not_verified`. Unchanged copies run alongside as
+controls. Fixed seed, frozen per version, private, never in this repo.
 
 **Metrics,** each with a 95 % interval (method in an ADR in V2; see cowbird's ADR 0006 for the
 approach):
 
-- Recall on contradictions (real and planted), the main number: missed contradictions cost most.
-- Precision of `contradicted` and false-contradiction rate on gold-`verified` claims.
-- Confusion matrix over the four statuses; `unclear` rate with reasons.
-- Agreement with Wren on the same claims; every disagreement goes to blind adjudication (V3).
-- End-to-end only: share of gold claims the extractor found.
+- Recall on planted contradictions, the main number: a missed contradiction lifts a wrong note to
+  `verified`.
+- False `contradicted` claims and false `not_verified` notes on the controls.
+- Share of `no_verdict` notes and the `unclear` rate with reasons.
 - Cost and time per claim. Stability over 3 repeats per run (claims whose status changes).
+
+**In production** the research workflow's run folders give the share of notes per verdict over time.
+A high `no_verdict` share is the trigger for V2 (ADR 0003).
 
 ## Public and private
 
 | Public (this repo) | Private (`private/`, git-ignored, never read by coding agents) |
 | --- | --- |
 | Code, tests, docs | Real notes, packs, run folders |
-| Synthetic notes and recorded API responses in `fixtures/` (placeholder IDs that can't match real advisories, reserved domains `*.example` and `*.invalid`; see AGENTS.md) | Wren's packs and raw-copy export, gold sets, overlays, planted copies |
-| Report formats and example reports from synthetic runs | Reports of real runs; David shares numbers by choice |
+| Synthetic notes and recorded API responses in `fixtures/` (placeholder IDs that can't match real advisories, reserved domains `*.example` and `*.invalid`; see AGENTS.md) | Planted copies; the old Wren bot's packs and raw-copy export |
+| Report formats and example reports from synthetic runs | Reports of real runs, including the research workflow's run folders (artifacts of the private research repository); David shares numbers by choice |
 
 Never in tracked files: real note content, anything from Wren's packs, names of bug bounty programs'
 customers, David's employer.
@@ -344,6 +364,7 @@ customers, David's employer.
 | Milestone | Content |
 | --- | --- |
 | V1 | Skeleton, CI, notes loader, claim extraction, advisory and ATLAS lookups, code comparison, pack writer, cost cap, first live run on a few real notes |
-| V2 | Cited-URL evidence, LlamaIndex passages, LLM judge, offline mode, gold import, planted errors, `nuthatch eval`; first evaluation on `dev_w47` |
-| V3 | Review step with LangGraph interrupt, delta request, German summary, research-PR runs, blind adjudication, holdout numbers on `holdout_w48` |
+| V1.1 | Selection by git range, note verdicts (`verdicts.json`), CI mode, research rules (no bounty amounts or event dates, local `GRN-*` codes), OWASP tables if David adds them, version 0.2.0, a page on the research workflow |
+| V2 (only if needed) | Cited-URL evidence, LlamaIndex passages, LLM judge, judge-decided claims in the note verdict, planted errors, `nuthatch eval` |
+| Dropped (ADR 0003) | The old V3: review step, delta request, German summary, blind adjudication, holdout numbers. Gold import and agreement with Wren from the old V2. |
 | Later | cowbird attacks the verifier (success: a false claim comes out `verified`); cross-note conflicts through a per-run index of the checkout (verified notes only, built at the run's SHA; no Grove, no QMD) |

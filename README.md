@@ -8,7 +8,7 @@ official facts are missing, and what can't be settled without guessing.
 The repository is `davidkutt/nuthatch-claim-verifier`; code and docs call it nuthatch (pecker-tap until
 29 November 2026, CLI `tap`).
 
-**Status:** V1 done; V2 is next ([brief](docs/milestones/V2.md)).
+**Status:** V1 done; V1.1 is next ([brief](docs/milestones/V1.1.md)).
 
 ## Why
 
@@ -24,9 +24,9 @@ nuthatch is built to be the other kind of second opinion:
   code. An LLM judges only wording, and its quotes must appear verbatim in the evidence.
 - **No evidence, no verdict.** Unreachable pages, secondary-only sources and ambiguous text give
   `unclear` with a reason, never a guess. Conflicting primary sources are recorded side by side.
-- **Measured, not asserted.** The verifier is evaluated against human-adjudicated verdicts on real
-  notes, plus planted errors, with intervals on every rate. See the
-  [spec](docs/spec.md#evaluation) and [ADR 0001](docs/adr/0001-labels-are-davids-verdicts.md).
+- **Measured, not asserted.** The verifier is evaluated on planted errors (copies of real notes with
+  one fact changed each) and synthetic fixtures, with intervals on every rate. See the
+  [spec](docs/spec.md#evaluation) and [ADR 0003](docs/adr/0003-fact-check-in-the-research-flow.md).
 - **Built for hostile input.** The notes quote prompt injections on purpose and the sources are
   written by strangers; the model has no tools, code does every fetch, and a planted injection is
   part of the test fixtures.
@@ -34,12 +34,18 @@ nuthatch is built to be the other kind of second opinion:
 ## How it works
 
 LangGraph runs the pipeline: load notes, extract claims (LangChain, structured output), fan out per
-claim, look up official APIs or fetch the cited pages, find the relevant passages (LlamaIndex),
-decide by code or by a judge, and write the pack. A review step pauses for a human decision on every
-proposed correction before anything is handed back to the research loop.
+claim, look up official APIs, decide by code and write the pack. From V1.1 it also gives every
+checked note a verdict: a note whose hard facts all hold, with nothing contradicted, may be marked
+`verified`. If prose needs checking too, V2 adds the cited pages, passages (LlamaIndex) and a judge
+whose quotes code checks.
+
+In the research flow, research bots merge notes into a private repository on their own. After each
+merge a workflow there runs nuthatch on the notes that changed and marks the notes it lifts as
+`verified`. Nobody reviews single claims, and nuthatch never writes to the notes itself
+([ADR 0003](docs/adr/0003-fact-check-in-the-research-flow.md)).
 
 Details: [docs/spec.md](docs/spec.md). Milestones: [V1](docs/milestones/V1.md),
-[V2](docs/milestones/V2.md), [V3](docs/milestones/V3.md).
+[V1.1](docs/milestones/V1.1.md), [V2](docs/milestones/V2.md) (only if needed).
 
 ## Try it
 

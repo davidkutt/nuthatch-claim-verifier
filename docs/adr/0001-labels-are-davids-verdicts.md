@@ -1,6 +1,8 @@
 # ADR 0001: Labels are David's verdicts, not Wren's
 
-Status: accepted (David, 23 November 2026, planning chat)
+Status: superseded by [ADR 0003](0003-fact-check-in-the-research-flow.md) (David, 3 December 2026).
+Accepted on 23 November 2026 in the planning chat. In the rebuilt research flow David doesn't label
+single claims, so the evaluation no longer uses his verdicts.
 
 ## Context
 
