@@ -108,7 +108,8 @@ names the rejection: the shape (unknown fields rejected), a known `type`, `lines
 `quote` an exact substring of those lines, every ID in `entities` and in the value matching its
 pattern **and written in the note**, every URL in `entities` and `cited_urls` written in the note,
 and the typed value. So the extractor can't invent claims, IDs or sources. Rejected claims are
-listed in the report, never kept. Notes marked `decision: awaiting-david` (only in notes from before
+listed in the report, never kept. From V1.1 the extraction asks only for the hard-fact types
+(`identifier` to `taxonomy` in the table above); prose comes back with the judge in V2 (ADR 0003). Notes marked `decision: awaiting-david` (only in notes from before
 the research flow was rebuilt) yield one `decision` entry per section without a model call. From
 V1.1 the extraction leaves out what the research flow calls unimportant (ADR 0003): bounty amounts
 and the dates of events, competitions and deadlines. A `scope_payout` claim the model returns anyway
@@ -123,7 +124,7 @@ The four statuses of the old Wren bot's packs, with the same meaning, plus reaso
 | `verified` | A primary source supports the claim as worded. |
 | `contradicted` | A clear primary source disagrees. The entry gives the correct value and its source. |
 | `new_finding` | An official fact the note lacks: a missing score, a second conflict, a later fix. |
-| `unclear` | Can't be settled without guessing. `reason` is one of `unreachable` (403, 429, login, bot wall, empty page), `secondary_only`, `ambiguous`, `no_source`, `not_checked`. |
+| `unclear` | Can't be settled without guessing. `reason` is one of `unreachable` (403, 429, login, bot wall, empty page), `secondary_only`, `ambiguous`, `no_source` (no primary source has the named advisory or states the field), `not_checked` (nothing V1 can compare it with). |
 
 Rules that decide between them:
 
@@ -196,7 +197,9 @@ come in claim order, `c-NNNN-n1` right after its claim, then the `n-NNNN` entrie
 ### How code compares
 
 - **Which advisory:** the claim's own IDs; otherwise the note's frontmatter if its IDs name exactly
-  one advisory (a GHSA and its CVE count as one); otherwise `unclear` / `ambiguous`.
+  one advisory (a GHSA and its CVE count as one); `unclear` / `ambiguous` if it names several. If
+  neither the claim nor the frontmatter names one, V1 gives `unclear` / `no_source`; from V1.1 that
+  is `unclear` / `not_checked`, because there is nothing to compare with (ADR 0003).
 - **Observations:** one per source that states the claim's field. Every source accepts the note's
   value: `verified`. None does: `contradicted`, with `correct_value` when the sources agree and every
   value in `conflict` when they don't. Some do: rule 3. The note **records the conflict** when every
@@ -235,7 +238,8 @@ Evidence is gathered in this order and stops at the first source that settles th
 3. **Wayback** copy of a cited URL when the live page is gone, flagged as archived.
 
 The verifier never searches the web for new sources: it checks what the note cites plus the
-structured APIs. A claim with nothing to check is `unclear` with reason `no_source`.
+structured APIs. A claim with nothing to check is `unclear` with reason `no_source` (from V1.1
+`not_checked` when it names no advisory at all, see How code compares).
 
 What V1 reads from each structured source: GitHub's global record states `first_patched_version`
 explicitly (`null` means no fix); a repository advisory's empty `patched_versions` says nothing.
@@ -316,7 +320,9 @@ written by strangers. Both are data.
   status.
 
 Planning estimate for DeepSeek V4.1 Flash (23 November 2026, list prices): about 0.10 to 0.30 USD per
-100 claims, depending on provider and time of day. The first live run replaces this with real numbers.
+100 claims, depending on provider and time of day. The first live run replaced this with real numbers: on 3 December 2026, 5 real notes gave 899 claims
+(84 % of them prose) for 0.21 USD, about 0.024 USD per 100 claims, in 113 model calls and 875 s.
+That run extracted prose too and had no judge; V1.1 extracts only hard facts.
 
 **In the research workflow** (ADR 0003, V1.1) nuthatch runs live after every merge: the OpenRouter key
 is an Actions secret of the private research repository, the cap applies per run, and a monthly limit
