@@ -14,6 +14,7 @@ never kept. Error details name fields and rules, never the rejected text itself.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import cast
 
@@ -58,8 +59,28 @@ def _partial(raw: object, note: Note) -> dict[str, object]:
     }
 
 
+# What continues an ID after a match: a letter or digit, or a dot or hyphen followed by one.
+_ID_CONTINUES = re.compile(r"[a-z0-9]|[.-][a-z0-9]")
+
+
 def _in_note(note: Note, value: str) -> bool:
-    return value.strip().lower() in note.text.lower()
+    """Whether ``value`` is written in the note as a whole ID, case ignored.
+
+    A match that an ID character precedes or continues doesn't count: ``GRN-0421`` inside
+    ``GRN-0421.1-B`` or ``CVE-2099-0001`` inside ``CVE-2099-00012`` is not written in the note. A
+    sentence's full stop after an ID and an ID at the end of a URL still count.
+    """
+    needle = value.strip().lower()
+    if not needle:
+        return False
+    text = note.text.lower()
+    start = text.find(needle)
+    while start != -1:
+        end = start + len(needle)
+        if (start == 0 or not text[start - 1].isalnum()) and not _ID_CONTINUES.match(text, end):
+            return True
+        start = text.find(needle, start + 1)
+    return False
 
 
 def check_claim(raw: object, note: Note, claim_id: str = "") -> Claim | RejectedClaim:
