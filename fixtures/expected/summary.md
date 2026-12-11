@@ -19,6 +19,18 @@
 
 20 claims, 3 skipped claims, 0 rejected claims, 0 notes that failed to parse, 0 sections whose model call failed.
 
+## Note verdicts
+
+| Note | Verdict | Hard facts | Why |
+| --- | --- | ---: | --- |
+| `advisories/brambleport-auth-bypass.md` | not_verified | 3 | `c-0001` contradicted |
+| `advisories/fernhollow-ssrf.md` | not_verified | 2 | `c-0004` contradicted, `c-0006` unclear (ambiguous) |
+| `advisories/mossgate-unreachable.md` | not_verified | 0 | `c-0007` unclear (unreachable), `c-0008` unclear (no_source) |
+| `advisories/quillmoss-sdk-path-traversal.md` | verified | 5 | every decided hard fact verified |
+| `atlas/prompt-injection-taxonomy.md` | not_verified | 3 | `c-0016` contradicted |
+| `inbox/awaiting-decision.md` | no_verdict | 0 | decision_note |
+| `writeups/injected-payload-sample.md` | not_verified | 1 | `c-0020` contradicted |
+
 ## Contradictions
 
 - `c-0001` `advisories/brambleport-auth-bypass.md:8`: `The brambleport authentication bypass is fixed in 2.4.1.` Correct: `{"fixed": "2.4.2"}`. Source: `https://api.github.com/advisories/GHSA-0000-0000-0010`.

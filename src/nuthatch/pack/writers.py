@@ -1,9 +1,11 @@
 """Run outputs (spec, Inputs and outputs; V1 brief, deliverable 9).
 
 - ``pack.yaml``: one entry per claim (spec schema), then the ``n-NNNN`` new findings.
-- ``summary.md``: counts per status, contradictions and new findings with their sources, unclear
-  claims by reason, decisions, skipped claims by type, rejected claims by type and reason, errors
-  and cost. English in V1.
+- ``verdicts.json``: one verdict per selected note in note order (spec, Note verdicts), which the
+  research workflow reads.
+- ``summary.md``: counts per status, the note verdicts, contradictions and new findings with their
+  sources, unclear claims by reason, decisions, skipped claims by type, rejected claims by type and
+  reason, errors and cost. English in V1.
 - ``report.json``: everything, machine-readable, including per-call model usage and cost.
 - ``run.json``: the run record (notes SHA, selection, model, settings digest, timings, errors).
 
@@ -28,6 +30,7 @@ from nuthatch.cost import CallRecord
 from nuthatch.excerpt import code_span, escape_excerpt
 from nuthatch.notes.loader import NoteParseError
 from nuthatch.verdict.entry import REASONS, STATUSES, PackEntry
+from nuthatch.verdict.notes import NoteVerdictEntry
 
 RunState = Literal["running", "finished", "interrupted", "cost_cap", "model_setup"]
 QUOTE_LIMIT = 200
@@ -77,6 +80,7 @@ class RunResult(_Strict):
     entries: list[PackEntry] = Field(default_factory=list[PackEntry])
     rejected: list[RejectedClaim] = Field(default_factory=list[RejectedClaim])
     skipped: list[SkippedClaim] = Field(default_factory=list[SkippedClaim])
+    verdicts: list[NoteVerdictEntry] = Field(default_factory=list[NoteVerdictEntry])
     parse_errors: list[NoteParseError] = Field(default_factory=list[NoteParseError])
     section_errors: list[SectionError] = Field(default_factory=list[SectionError])
     not_reached: list[NotReached] = Field(default_factory=list[NotReached])
@@ -130,6 +134,7 @@ def report_data(info: RunInfo, result: RunResult) -> dict[str, object]:
         "run": info.model_dump(mode="json"),
         "counts": counts(result),
         "entries": [e.model_dump(mode="json") for e in result.entries],
+        "verdicts": [v.model_dump(mode="json") for v in result.verdicts],
         "rejected": [_rejected_dump(r) for r in result.rejected],
         "skipped": [s.model_dump(mode="json") for s in result.skipped],
         "parse_errors": [e.model_dump(mode="json") for e in result.parse_errors],
@@ -151,6 +156,18 @@ def _where(entry: PackEntry) -> str:
     first, last = entry.lines
     lines = f"{first}" if first == last else f"{first}-{last}"
     return _span(f"{entry.note_path}:{lines}")
+
+
+def _verdict_why(verdict: NoteVerdictEntry) -> str:
+    """Why a note got its verdict: the reason, its blocking claims, or what verified it."""
+    if verdict.reason:
+        return verdict.reason
+    if verdict.blocking:
+        return ", ".join(
+            f"{_span(b.claim_id, 40)} {b.status}" + (f" ({b.reason})" if b.reason else "")
+            for b in verdict.blocking
+        )
+    return "every decided hard fact verified"
 
 
 def summary_markdown(info: RunInfo, result: RunResult) -> str:
@@ -181,6 +198,15 @@ def summary_markdown(info: RunInfo, result: RunResult) -> str:
         f"{numbers['parse_errors']} notes that failed to parse, "
         f"{numbers['section_errors']} sections whose model call failed.",
     ]
+    lines += ["", "## Note verdicts", ""]
+    if not result.verdicts:
+        lines.append("None.")
+    else:
+        lines += ["| Note | Verdict | Hard facts | Why |", "| --- | --- | ---: | --- |"]
+        lines += [
+            f"| {_span(v.note_path)} | {v.verdict} | {v.hard_facts} | {_verdict_why(v)} |"
+            for v in result.verdicts
+        ]
 
     def section(title: str, entries: list[PackEntry], show_correct: bool = False) -> None:
         lines.extend(["", f"## {title}", ""])
@@ -274,6 +300,13 @@ def write_outputs(run_dir: Path, info: RunInfo, result: RunResult) -> None:
     )
     (run_dir / "report.json").write_text(
         json.dumps(report_data(info, result), indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    (run_dir / "verdicts.json").write_text(
+        json.dumps(
+            [v.model_dump(mode="json") for v in result.verdicts], indent=2, ensure_ascii=False
+        )
+        + "\n",
         encoding="utf-8",
     )
     (run_dir / "summary.md").write_text(summary_markdown(info, result), encoding="utf-8")

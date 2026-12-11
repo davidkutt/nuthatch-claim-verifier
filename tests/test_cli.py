@@ -51,6 +51,10 @@ def report(run_dir: Path) -> dict[str, Any]:
     return json.loads((run_dir / "report.json").read_text(encoding="utf-8"))
 
 
+def verdicts(run_dir: Path) -> list[dict[str, Any]]:
+    return json.loads((run_dir / "verdicts.json").read_text(encoding="utf-8"))
+
+
 def fixture_claims(*, injected: bool = False) -> list[dict[str, Any]]:
     """The claims the fake models answer with: the claim files, plus the injected ones."""
     paths = list(NOTES.rglob("*.claims.yaml"))
@@ -95,6 +99,99 @@ def test_every_fixture_record_matches_its_body() -> None:
         result = store.get(url, "sources")
         assert result is not None
         assert getattr(result, "kind", None) != "bad_record", f"{url}: sha256 does not match"
+
+
+# --- note verdicts -----------------------------------------------------------------------------
+
+
+def test_the_self_test_writes_one_verdict_per_note(tmp_path: Path) -> None:
+    assert run(tmp_path) == cli.EXIT_OK
+    run_dir = find_run(tmp_path)
+    rows = verdicts(run_dir)
+    assert [r["note_path"] for r in rows] == [
+        "advisories/brambleport-auth-bypass.md",
+        "advisories/fernhollow-ssrf.md",
+        "advisories/mossgate-unreachable.md",
+        "advisories/quillmoss-sdk-path-traversal.md",
+        "atlas/prompt-injection-taxonomy.md",
+        "inbox/awaiting-decision.md",
+        "writeups/injected-payload-sample.md",
+    ]
+    assert [r["verdict"] for r in rows] == [
+        "not_verified",
+        "not_verified",
+        "not_verified",
+        "verified",
+        "not_verified",
+        "no_verdict",
+        "not_verified",
+    ]
+    # The V1 notes carry no status of their own.
+    assert [r["status_before"] for r in rows] == [None] * len(rows)
+    # report.json carries the same verdicts as its own section.
+    assert report(run_dir)["verdicts"] == rows
+
+
+def test_the_summary_lists_the_verdicts_with_why(tmp_path: Path) -> None:
+    assert run(tmp_path) == cli.EXIT_OK
+    summary = (find_run(tmp_path) / "summary.md").read_text(encoding="utf-8")
+    assert "## Note verdicts" in summary
+    assert "| Note | Verdict | Hard facts | Why |" in summary
+    assert (
+        "| `advisories/quillmoss-sdk-path-traversal.md` | verified | 5 | "
+        "every decided hard fact verified |\n"
+    ) in summary
+    assert (
+        "| `advisories/brambleport-auth-bypass.md` | not_verified | 3 | `c-0001` contradicted |\n"
+    ) in summary
+    assert (
+        "| `advisories/fernhollow-ssrf.md` | not_verified | 2 | "
+        "`c-0004` contradicted, `c-0006` unclear (ambiguous) |\n"
+    ) in summary
+    assert "| `inbox/awaiting-decision.md` | no_verdict | 0 | decision_note |\n" in summary
+
+
+def test_the_printed_summary_counts_the_verdicts(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(tmp_path) == cli.EXIT_OK
+    assert "verdicts: verified 1, not_verified 5, no_verdict 1" in capsys.readouterr().out
+
+
+def test_a_note_that_fails_to_parse_is_a_no_verdict_with_its_reason(tmp_path: Path) -> None:
+    notes = tmp_path / "notes"
+    (notes / "inbox").mkdir(parents=True)
+    (notes / "inbox" / "awaiting.md").write_text(
+        "---\ndecision: awaiting-david\n---\n# Decide\n", encoding="utf-8"
+    )
+    (notes / "broken.md").write_text("---\ntitle: [\n---\n# Broken\n", encoding="utf-8")
+    out = tmp_path / "out"
+    code = cli.main(
+        [
+            "run",
+            "--notes",
+            str(notes),
+            "--model",
+            "fake:fixtures",
+            "--sources",
+            str(SOURCES),
+            "--out",
+            str(out),
+        ]
+    )
+    assert code == cli.EXIT_FINDINGS  # without --ci a parse error still fails the run (V1)
+    run_dir = find_run(out)
+    rows = verdicts(run_dir)
+    assert [(r["note_path"], r["verdict"], r["reason"]) for r in rows] == [
+        ("inbox/awaiting.md", "no_verdict", "decision_note"),
+        ("broken.md", "no_verdict", "parse_error"),
+    ]
+    broken = rows[-1]
+    assert (broken["status_before"], broken["hard_facts"], broken["blocking"]) == (None, 0, [])
+    assert broken["counts"] == {"verified": 0, "contradicted": 0, "new_finding": 0, "unclear": 0}
+    assert report(run_dir)["verdicts"] == rows
+    summary = (run_dir / "summary.md").read_text(encoding="utf-8")
+    assert "| `broken.md` | no_verdict | 0 | parse_error |\n" in summary
 
 
 # --- hostile and inventing extractors ----------------------------------------------------------

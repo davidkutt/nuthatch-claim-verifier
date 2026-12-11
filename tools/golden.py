@@ -3,9 +3,10 @@
 ``python tools/golden.py RUN [--expected DIR] [--update]``
 
 ``RUN`` is a run folder (it holds ``run.json``) or a folder with exactly one run folder in it, such
-as the ``--out`` of the CI self-test. ``pack.yaml``, ``report.json`` and ``summary.md`` are compared
-after replacing what changes from run to run: run ids, timestamps, ``checked_on``, the notes SHA,
-the settings and config digests and model-call latencies. A mismatch prints a diff and exits 1.
+as the ``--out`` of the CI self-test. ``pack.yaml``, ``report.json``, ``verdicts.json`` and
+``summary.md`` are compared after replacing what changes from run to run: run ids, timestamps,
+``checked_on``, the notes SHA, the settings and config digests and model-call latencies. A mismatch
+prints a diff and exits 1.
 
 ``--update`` rewrites the golden files from the run (normalised the same way). Only use it on
 purpose, and say why in the pull request that changes them.
@@ -28,7 +29,7 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_EXPECTED = REPO_ROOT / "fixtures" / "expected"
-FILES = ("pack.yaml", "report.json", "summary.md")
+FILES = ("pack.yaml", "report.json", "verdicts.json", "summary.md")
 VOLATILE = {
     "run_id": "<run_id>",
     "started_at": "<timestamp>",
@@ -63,7 +64,7 @@ def normalise(name: str, text: str) -> str:
     if name == "pack.yaml":
         data = _scrub(yaml.safe_load(text))
         return yaml.safe_dump(data, sort_keys=False, allow_unicode=True, width=100)
-    if name == "report.json":
+    if name in ("report.json", "verdicts.json"):
         return json.dumps(_scrub(json.loads(text)), indent=2, ensure_ascii=False) + "\n"
     for pattern, replacement in _SUMMARY:
         text = pattern.sub(replacement, text)

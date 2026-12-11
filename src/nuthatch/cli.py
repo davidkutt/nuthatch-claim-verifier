@@ -62,6 +62,7 @@ from nuthatch.netguard import block_network
 from nuthatch.notes.loader import notes_sha
 from nuthatch.pack.writers import RunInfo, RunResult, counts, write_outputs, write_run_record
 from nuthatch.verdict.entry import STATUSES
+from nuthatch.verdict.notes import VERDICTS
 
 EXIT_OK = 0
 EXIT_FINDINGS = 1
@@ -285,8 +286,10 @@ def exit_code_for(result: RunResult) -> int:
 def _print_summary(info: RunInfo, result: RunResult, run_dir: Path) -> None:
     numbers = counts(result)
     statuses = Counter(e.status for e in result.entries)
+    verdicts = Counter(verdict.verdict for verdict in result.verdicts)
     print(f"run {info.run_id}: {info.model}, {result.notes} notes, {numbers['claims']} claims")
     print("  " + ", ".join(f"{status} {statuses.get(status, 0)}" for status in STATUSES))
+    print("  verdicts: " + ", ".join(f"{v} {verdicts.get(v, 0)}" for v in VERDICTS))
     print(
         f"  rejected {numbers['rejected_claims']}, parse errors {numbers['parse_errors']}, "
         f"failed model calls {numbers['section_errors']}, cost {result.cost_usd:.4f} USD"

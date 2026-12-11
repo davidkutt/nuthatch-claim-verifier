@@ -6,7 +6,8 @@ ID) -> lookup_cve (Send per CVE ID) -> compare (Send per claim) -> collect -> wr
 Lookups fan out per identifier rather than per claim: claims that name the same advisory share
 one lookup, which keeps the API rate limits. CVE lookups run after the GHSA lookups so a CVE that
 a GHSA record already lists as an alias needs no second GitHub search. Every claim is then compared
-by code in its own ``compare`` task.
+by code in its own ``compare`` task, and ``collect`` turns the entries, the parse errors and the
+failed or unreached sections into one verdict per note (spec, Note verdicts).
 
 A SQLite checkpointer in the run folder saves every step: an interrupted run continues with
 ``--resume <run_id>``. Because Ctrl-C can lose the results of tasks that finished inside the
@@ -44,6 +45,7 @@ from nuthatch.pack.writers import LookupSummary, NotReached, RunInfo, RunResult,
 from nuthatch.verdict.compare import SOURCE_NAMES, ClaimContext, compare_claim
 from nuthatch.verdict.entry import PackEntry
 from nuthatch.verdict.findings import missing_facts, named_advisories
+from nuthatch.verdict.notes import note_verdicts
 
 CHECKPOINT_FILE = "checkpoint.sqlite"
 EXTRACTIONS_DIR = "extractions"
@@ -334,18 +336,30 @@ def collect_result(state: RunState, deps: RunDeps) -> RunResult:
     # The ledger is in completion order; sort it like the notes (a call repeated after an
     # interruption stays in: it was paid for).
     calls.sort(key=lambda c: (order.get(c.note_path, len(order)), c.section))
+    parse_errors = [NoteParseError.model_validate(p) for p in state.get("parse_errors", [])]
+    section_errors = [s for e in extractions for s in e.errors]
+    not_reached = [
+        NotReached(note_path=e.note_path, sections=list(e.sections_not_reached))
+        for e in extractions
+        if e.sections_not_reached
+    ]
     return RunResult(
         notes=len(notes),
         entries=[*entries, *findings],
+        verdicts=list(
+            note_verdicts(
+                notes,
+                entries=[*entries, *findings],
+                parse_errors=parse_errors,
+                section_errors=section_errors,
+                not_reached={n.note_path: n.sections for n in not_reached},
+            )
+        ),
         rejected=[r for e in extractions for r in e.rejected],
         skipped=[s for e in extractions for s in e.skipped],
-        parse_errors=[NoteParseError.model_validate(p) for p in state.get("parse_errors", [])],
-        section_errors=[s for e in extractions for s in e.errors],
-        not_reached=[
-            NotReached(note_path=e.note_path, sections=list(e.sections_not_reached))
-            for e in extractions
-            if e.sections_not_reached
-        ],
+        parse_errors=parse_errors,
+        section_errors=section_errors,
+        not_reached=not_reached,
         calls=calls,
         lookups=summaries,
         note_warnings=[f"{note.path}: {w}" for note in notes for w in note.warnings],
