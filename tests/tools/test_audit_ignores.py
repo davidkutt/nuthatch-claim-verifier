@@ -30,8 +30,11 @@ def problems(text: str) -> tuple[str, ...]:
     return caught.value.problems
 
 
-def test_the_shipped_list_is_valid_and_empty() -> None:
-    assert load(DEFAULT_FILE.read_text(encoding="utf-8"), TODAY) == []
+def test_the_shipped_list_is_valid_today() -> None:
+    # Checked against the real date, like the audit job: an expired entry fails here too, so the
+    # decision comes back for review.
+    entries = load(DEFAULT_FILE.read_text(encoding="utf-8"), date.today())
+    assert pip_audit_args(entries) == [f"--ignore-vuln={entry.id}" for entry in entries]
     assert pip_audit_args([]) == []
 
 
