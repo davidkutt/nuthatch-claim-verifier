@@ -49,6 +49,31 @@ def test_frontmatter_keeps_known_keys_and_names_unknown_ones() -> None:
     assert note.frontmatter_lines == (1, 12)
 
 
+def test_frontmatter_keeps_title_created_and_status_alongside_the_old_keys() -> None:
+    note = parse_note(
+        "a.md",
+        "---\n"
+        "title: Advisory for the example SDK\n"
+        "created: 2026-11-20\n"
+        "status: unverified\n"
+        "id: note-2\n"
+        "review: 2026-11-21\n"
+        "decision: awaiting-david\n"
+        "sources: [https://vendor.example/advisory]\n"
+        "tags: [ai]\n"
+        "---\n"
+        "# Body\n",
+    )
+    fm = note.frontmatter
+    assert fm.title == "Advisory for the example SDK"
+    assert fm.created == "2026-11-20"  # YAML dates come back as ISO strings
+    assert fm.status == "unverified"
+    assert (fm.id, fm.review, fm.decision) == ("note-2", "2026-11-21", "awaiting-david")
+    assert fm.sources == ("https://vendor.example/advisory",)
+    assert fm.unknown_keys == ("tags",)
+    assert note.awaiting_decision
+
+
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
@@ -80,6 +105,13 @@ def test_odd_values_of_known_keys_become_warnings_not_errors() -> None:
     note = parse_note("a.md", "---\ncve: [CVE-2099-0001, [nested]]\nid: {a: b}\n---\nx\n")
     assert note.frontmatter.cve == ("CVE-2099-0001",)
     assert note.frontmatter.id is None
+    assert len(note.warnings) == 2
+
+
+def test_odd_values_of_the_new_scalars_become_warnings_not_errors() -> None:
+    note = parse_note("a.md", "---\ntitle: {a: b}\ncreated: [2026-11-20]\n---\nx\n")
+    assert note.frontmatter.title is None
+    assert note.frontmatter.created is None
     assert len(note.warnings) == 2
 
 
@@ -158,6 +190,17 @@ def test_load_skips_hidden_and_non_markdown_and_filters_by_glob(tmp_path: Path) 
     selected = load_notes(tmp_path, ["advisories/**"])
     assert [n.path for n in selected.notes] == ["advisories/a.md", "advisories/deep/c.md"]
     assert [n.path for n in load_notes(tmp_path, ["*.md"]).notes] == ["b.md"]
+
+
+def test_load_takes_an_exact_path_allowlist(tmp_path: Path) -> None:
+    write(tmp_path, "a.md", "# A\n")
+    write(tmp_path, "b.md", "# B\n")
+    write(tmp_path, "advisories/c.md", "# C\n")
+    only = load_notes(tmp_path, allowlist=["advisories/c.md", "a.md"])
+    assert [n.path for n in only.notes] == ["a.md", "advisories/c.md"]
+    # An empty allowlist selects nothing; patterns and the allowlist both apply.
+    assert load_notes(tmp_path, allowlist=[]).notes == ()
+    assert load_notes(tmp_path, ["advisories/**"], allowlist=["b.md"]).notes == ()
 
 
 def test_a_broken_note_is_reported_and_the_rest_loads(tmp_path: Path) -> None:

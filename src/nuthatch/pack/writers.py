@@ -1,14 +1,17 @@
 """Run outputs (spec, Inputs and outputs; V1 brief, deliverable 9).
 
 - ``pack.yaml``: one entry per claim (spec schema), then the ``n-NNNN`` new findings.
-- ``summary.md``: counts per status, contradictions and new findings with their sources, unclear
-  claims by reason, decisions, rejected claims, errors and cost. English in V1.
+- ``verdicts.json``: one verdict per selected note in note order (spec, Note verdicts), which the
+  research workflow reads.
+- ``summary.md``: counts per status, the note verdicts, contradictions and new findings with their
+  sources, unclear claims by reason, decisions, skipped claims by type, rejected claims by type and
+  reason, errors and cost. English in V1.
 - ``report.json``: everything, machine-readable, including per-call model usage and cost.
 - ``run.json``: the run record (notes SHA, selection, model, settings digest, timings, errors).
 
 Text from notes, the model and sources is escaped and capped before it gets here (pack entries)
-or here (rejected quotes, error messages). In ``summary.md`` every such string sits in a code span,
-so nothing renders as a link, image or HTML.
+or here (rejected quotes and types, skipped types, error messages). In ``summary.md`` every such
+string sits in a code span, so nothing renders as a link, image or HTML.
 """
 
 from __future__ import annotations
@@ -22,11 +25,12 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from nuthatch.claims.extract import SectionError
-from nuthatch.claims.schema import RejectedClaim
+from nuthatch.claims.schema import RejectedClaim, SkippedClaim
 from nuthatch.cost import CallRecord
 from nuthatch.excerpt import code_span, escape_excerpt
 from nuthatch.notes.loader import NoteParseError
 from nuthatch.verdict.entry import REASONS, STATUSES, PackEntry
+from nuthatch.verdict.notes import NoteVerdictEntry
 
 RunState = Literal["running", "finished", "interrupted", "cost_cap", "model_setup"]
 QUOTE_LIMIT = 200
@@ -46,9 +50,15 @@ class RunInfo(_Strict):
     notes_dir: str
     notes_sha: str = "unknown"
     selection: list[str] = Field(default_factory=list[str])
+    range_base: str | None = None
+    """The ``--range`` base commit, or ``None`` when the run selected by ``--paths`` only."""
+    range_head: str | None = None
+    """The ``--range`` head commit the checkout was on."""
     model: str
     model_origin: str = "--model"
     online: bool = False
+    ci: bool = False
+    """``--ci`` was set: only a setup error fails the run (exit code)."""
     sources: str | None = None
     max_cost_usd: float
     settings_digest: str
@@ -75,6 +85,10 @@ class RunResult(_Strict):
     notes: int = 0
     entries: list[PackEntry] = Field(default_factory=list[PackEntry])
     rejected: list[RejectedClaim] = Field(default_factory=list[RejectedClaim])
+    skipped: list[SkippedClaim] = Field(default_factory=list[SkippedClaim])
+    verdicts: list[NoteVerdictEntry] = Field(default_factory=list[NoteVerdictEntry])
+    deleted_notes: list[str] = Field(default_factory=list[str])
+    """Notes deleted in the range: listed, never checked."""
     parse_errors: list[NoteParseError] = Field(default_factory=list[NoteParseError])
     section_errors: list[SectionError] = Field(default_factory=list[SectionError])
     not_reached: list[NotReached] = Field(default_factory=list[NotReached])
@@ -98,6 +112,7 @@ class RunResult(_Strict):
 def counts(result: RunResult) -> dict[str, object]:
     by_status = Counter(e.status for e in result.entries)
     unclear = Counter(e.reason for e in result.entries if e.status == "unclear" and e.reason)
+    skipped = Counter(claim.type for claim in result.skipped)
     claims = len(result.claim_entries)
     return {
         "claims": claims,
@@ -105,6 +120,8 @@ def counts(result: RunResult) -> dict[str, object]:
         "by_status": {status: by_status.get(status, 0) for status in STATUSES},
         "unclear_by_reason": {reason: unclear.get(reason, 0) for reason in REASONS},
         "rejected_claims": len(result.rejected),
+        "skipped": len(result.skipped),
+        "skipped_by_type": dict(sorted(skipped.items())),
         "parse_errors": len(result.parse_errors),
         "section_errors": len(result.section_errors),
         "model_calls": len(result.calls),
@@ -125,7 +142,10 @@ def report_data(info: RunInfo, result: RunResult) -> dict[str, object]:
         "run": info.model_dump(mode="json"),
         "counts": counts(result),
         "entries": [e.model_dump(mode="json") for e in result.entries],
+        "verdicts": [v.model_dump(mode="json") for v in result.verdicts],
+        "deleted_notes": list(result.deleted_notes),
         "rejected": [_rejected_dump(r) for r in result.rejected],
+        "skipped": [s.model_dump(mode="json") for s in result.skipped],
         "parse_errors": [e.model_dump(mode="json") for e in result.parse_errors],
         "section_errors": [e.model_dump(mode="json") for e in result.section_errors],
         "not_reached": [n.model_dump(mode="json") for n in result.not_reached],
@@ -147,6 +167,18 @@ def _where(entry: PackEntry) -> str:
     return _span(f"{entry.note_path}:{lines}")
 
 
+def _verdict_why(verdict: NoteVerdictEntry) -> str:
+    """Why a note got its verdict: the reason, its blocking claims, or what verified it."""
+    if verdict.reason:
+        return verdict.reason
+    if verdict.blocking:
+        return ", ".join(
+            f"{_span(b.claim_id, 40)} {b.status}" + (f" ({b.reason})" if b.reason else "")
+            for b in verdict.blocking
+        )
+    return "every decided hard fact verified"
+
+
 def summary_markdown(info: RunInfo, result: RunResult) -> str:
     numbers = counts(result)
     by_status = Counter(e.status for e in result.entries)
@@ -164,16 +196,31 @@ def summary_markdown(info: RunInfo, result: RunResult) -> str:
         f"- Cost: {result.cost_usd:.4f} USD for {len(result.calls)} model calls "
         f"({numbers['cost_per_claim_usd']:.6f} USD per claim; cap {info.max_cost_usd:.2f} USD)",
     ]
+    if info.range_base and info.range_head:
+        lines.append(f"- Range: {_span(info.range_base)}..{_span(info.range_head)}")
     if result.stop_message:
         lines.append(f"- Stopped early: {_span(result.stop_message, 300)}")
     lines += ["", "## Counts", "", "| Status | Entries |", "| --- | ---: |"]
     lines += [f"| {status} | {by_status[status]} |" for status in STATUSES]
     lines += [
         "",
-        f"{numbers['claims']} claims, {numbers['rejected_claims']} rejected claims, "
+        f"{numbers['claims']} claims, {numbers['skipped']} skipped claims, "
+        f"{numbers['rejected_claims']} rejected claims, "
         f"{numbers['parse_errors']} notes that failed to parse, "
         f"{numbers['section_errors']} sections whose model call failed.",
     ]
+    lines += ["", "## Note verdicts", ""]
+    if not result.verdicts:
+        lines.append("None.")
+    else:
+        lines += ["| Note | Verdict | Hard facts | Why |", "| --- | --- | ---: | --- |"]
+        lines += [
+            f"| {_span(v.note_path)} | {v.verdict} | {v.hard_facts} | {_verdict_why(v)} |"
+            for v in result.verdicts
+        ]
+
+    lines += ["", "## Deleted notes", ""]
+    lines += [f"- {_span(path)}" for path in result.deleted_notes] or ["None."]
 
     def section(title: str, entries: list[PackEntry], show_correct: bool = False) -> None:
         lines.extend(["", f"## {title}", ""])
@@ -213,15 +260,27 @@ def summary_markdown(info: RunInfo, result: RunResult) -> str:
         f"- {code_span(e.claim_id)} {_where(e)}: {code_span(e.claim)}" for e in decisions
     ] or ["None."]
 
+    skipped = Counter(claim.type for claim in result.skipped)
+    lines += ["", "## Skipped claims", ""]
+    if not skipped:
+        lines.append("None.")
+    lines += [
+        f"- {_span(claim_type, 40)}: {count}" for claim_type, count in sorted(skipped.items())
+    ]
     lines += ["", "## Rejected claims", ""]
     if not result.rejected:
         lines.append("None.")
+    groups: dict[tuple[str, str], list[RejectedClaim]] = {}
     for rejected in result.rejected:
-        where = rejected.note_path + (f":{rejected.lines[0]}" if rejected.lines else "")
-        lines.append(
-            f"- {_span(where)} {rejected.reason}: {_span(rejected.quote)}"
-            + (f" ({_span(rejected.detail, 300)})" if rejected.detail else "")
-        )
+        groups.setdefault((rejected.type, rejected.reason), []).append(rejected)
+    for (claim_type, reason), group in sorted(groups.items()):
+        lines.append(f"- {_span(claim_type or 'unknown', 40)} / {reason}: {len(group)}")
+        for rejected in group:
+            where = rejected.note_path + (f":{rejected.lines[0]}" if rejected.lines else "")
+            lines.append(
+                f"  - {_span(where)}: {_span(rejected.quote)}"
+                + (f" ({_span(rejected.detail, 300)})" if rejected.detail else "")
+            )
 
     problems = [
         *(f"{_span(e.path)}: {_span(e.message, 300)}" for e in result.parse_errors),
@@ -255,6 +314,13 @@ def write_outputs(run_dir: Path, info: RunInfo, result: RunResult) -> None:
     )
     (run_dir / "report.json").write_text(
         json.dumps(report_data(info, result), indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    (run_dir / "verdicts.json").write_text(
+        json.dumps(
+            [v.model_dump(mode="json") for v in result.verdicts], indent=2, ensure_ascii=False
+        )
+        + "\n",
         encoding="utf-8",
     )
     (run_dir / "summary.md").write_text(summary_markdown(info, result), encoding="utf-8")

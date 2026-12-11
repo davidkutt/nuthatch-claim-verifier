@@ -113,7 +113,7 @@ def resolve_openrouter_id(
     model_id = environ.get(OPENROUTER_MODEL_ENV, "").strip()
     origin = OPENROUTER_MODEL_ENV
     if not model_id:
-        model_id, origin = default, "config/defaults.toml"
+        model_id, origin = default, "defaults.toml"
     if model_id.startswith("openrouter:") or not model_id.isprintable() or " " in model_id:
         # The value is not echoed: it might be something pasted into the wrong line.
         msg = f"{OPENROUTER_MODEL_ENV} must be a bare OpenRouter model id such as vendor/model-name"

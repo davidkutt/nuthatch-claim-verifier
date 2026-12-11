@@ -3,7 +3,7 @@ from typing import Any
 import pytest
 
 from nuthatch.claims.check import check_claim
-from nuthatch.claims.schema import RejectedClaim, VersionClaim
+from nuthatch.claims.schema import RejectedClaim, TaxonomyClaim, VersionClaim
 from nuthatch.notes.loader import Note, parse_note
 
 NOTE_TEXT = (
@@ -14,6 +14,7 @@ NOTE_TEXT = (
     "GHSA-0000-0000-0001 (CVE-2099-0001) is fixed in 3.8.0.\n"  # 5
     "Mapped to AML.T9901 and LLM01:2025. Source: https://vendor.example/advisory\n"  # 6
     "Scored CVSS 3.1 7.5 (high), CWE-22.\n"  # 7
+    "Tracked in our own code GRN-0421.1-B.\n"  # 8
 )
 
 
@@ -72,6 +73,48 @@ def test_a_good_claim_is_kept_with_canonical_ids(note: Note) -> None:
         ({"type": "severity", "value": {"score": 11.0}}, "bad_value"),
         ({"type": "date", "value": {"kind": "published", "date": "Nov 2026"}}, "bad_value"),
         ({"type": "identifier", "value": {"id": "CVE-2099-0009"}}, "entity_not_in_note"),
+        (
+            {
+                "type": "taxonomy",
+                "entities": {},
+                "value": {"framework": "local", "id": "LLM01:2025"},
+            },
+            "bad_value",
+        ),
+        (
+            {
+                "first_line": 8,
+                "last_line": 8,
+                "quote": "GRN-0421.1-B",
+                "type": "taxonomy",
+                "entities": {},
+                "value": {"framework": "local", "id": "GRN-9999"},
+            },
+            "entity_not_in_note",
+        ),
+        # A valid code that is only the start of another code in the note is not written there.
+        (
+            {
+                "first_line": 8,
+                "last_line": 8,
+                "quote": "GRN-0421.1-B",
+                "type": "taxonomy",
+                "entities": {},
+                "value": {"framework": "local", "id": "GRN-0421"},
+            },
+            "entity_not_in_note",
+        ),
+        (
+            {
+                "first_line": 8,
+                "last_line": 8,
+                "quote": "GRN-0421.1-B",
+                "type": "taxonomy",
+                "entities": {},
+                "value": {"framework": "local", "id": "GRN-0421.1"},
+            },
+            "entity_not_in_note",
+        ),
     ],
 )
 def test_each_check_rejects_with_its_reason(
@@ -127,6 +170,45 @@ def test_typed_values_per_type(note: Note) -> None:
     prose = check_claim(raw(type="prose", value={"fixed": "3.8.0"}), note)
     assert not isinstance(prose, RejectedClaim)
     assert prose.value is None
+
+
+def test_a_local_taxonomy_code_written_in_the_note_is_kept(note: Note) -> None:
+    claim = check_claim(
+        raw(
+            first_line=8,
+            last_line=8,
+            quote="GRN-0421.1-B",
+            type="taxonomy",
+            entities={},
+            value={"framework": "local", "id": "GRN-0421.1-B"},
+        ),
+        note,
+    )
+    assert isinstance(claim, TaxonomyClaim)
+    assert (claim.value.framework, claim.value.id) == ("local", "GRN-0421.1-B")
+
+
+def test_an_id_counts_as_written_only_where_no_id_character_continues_it() -> None:
+    prefix_note = parse_note(
+        "advisories/prefix.md",
+        "# Prefix\n"
+        "CVE-2099-00012 is fixed in 3.8.0.\n"
+        "See https://github.com/tap-fixture-acme/sdk/security/advisories/GHSA-0000-0000-0001\n",
+    )
+    prefix = rejected(
+        check_claim(
+            raw(first_line=2, last_line=2, entities={"cve": ["CVE-2099-0001"]}), prefix_note
+        )
+    )
+    assert prefix.reason == "entity_not_in_note"
+    whole = check_claim(
+        raw(first_line=2, last_line=2, entities={"cve": ["CVE-2099-00012"]}), prefix_note
+    )
+    assert isinstance(whole, VersionClaim)
+    in_url = check_claim(
+        raw(first_line=2, last_line=2, entities={"ghsa": ["GHSA-0000-0000-0001"]}), prefix_note
+    )
+    assert isinstance(in_url, VersionClaim)
 
 
 def test_url_written_in_the_note_is_accepted(note: Note) -> None:

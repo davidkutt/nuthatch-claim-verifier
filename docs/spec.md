@@ -3,7 +3,8 @@
 Status: draft, 23 November 2026. Written in the planning chat before V1; V1 added what the build
 decided (claim values, comparison details, run folder, resume) and ADR 0002. Reworked on 3 December
 2026 for the rebuilt research flow (ADR 0003): note verdicts and a CI mode in V1.1, no review step,
-no evaluation against human labels. Parts marked V1.1 or V2 describe planned behaviour.
+no evaluation against human labels. Updated on 11 December 2026 with what the V1.1 build decided
+(ADR 0004). Parts marked V1.1 are built; parts marked V2 describe planned behaviour.
 
 ## Purpose
 
@@ -32,8 +33,24 @@ A woodpecker taps bark to find hollow wood. Same job.
 ## Inputs and outputs
 
 **Input:** a local checkout of the notes repository (read-only), a selection of notes (paths, or
-from V1.1 the notes changed in a git range such as a merge of a research PR), and a model. The run records the checkout's
-commit SHA. The verifier never writes to that checkout and never talks to GitHub with write access.
+from V1.1 the notes changed in a git range such as a merge of a research PR), and a model. The run
+records the checkout's commit SHA. The verifier never writes to that checkout and never talks to
+GitHub with write access.
+
+**Selection:**
+
+- `--paths` takes globs relative to `--notes`. An absolute path is a setup error, and so are globs
+  that match no note in the checkout, with or without `--range` (ADR 0004).
+- `--range <base>..<head>` (V1.1) selects the Markdown notes added, modified or renamed between two
+  commits (read-only `git diff --name-only --relative --diff-filter=AMR --find-renames`; no checkout
+  switch, no fetch). Notes deleted in the range are listed in `report.json` (`deleted_notes`) and
+  `summary.md`, never checked. The notes are read from the working tree, so the checkout's `HEAD`
+  must be `<head>` and no selected note may have uncommitted changes (an `assume-unchanged` or
+  `skip-worktree` flag counts as one); otherwise it is a setup error. `run.json` records both ends
+  as full SHAs (`range_base`, `range_head`), and `--range` is part of the settings digest.
+- `--paths` narrows `--range`, the checked and the deleted list alike. A range without changed
+  notes, or globs that match notes of which none changed, is a normal empty selection: exit 0, one
+  printed line, and an empty `verdicts.json` (ADR 0004).
 
 **Output** (one folder per run, default `private/runs/<run_id>/`):
 
@@ -42,8 +59,8 @@ commit SHA. The verifier never writes to that checkout and never talks to GitHub
 | `pack.yaml` | One entry per claim (schema below). Field names follow the old Wren bot's per-claim YAML, plus extra fields. |
 | `summary.md` | Counts per status, contradictions, new findings, unclear claims with reasons; from V1.1 the note verdicts. |
 | `report.json` | Everything in machine-readable form, including per-call model usage and cost. |
-| `run.json` | Run record: notes SHA, selection, model, settings digest, timings, errors. |
-| `verdicts.json` (V1.1) | One verdict per selected note (see Note verdicts); the research workflow reads it. |
+| `run.json` | Run record: notes SHA, selection, range (V1.1), model, `ci` (V1.1), settings digest, timings, errors. |
+| `verdicts.json` (V1.1) | A JSON array, one verdict per selected note (see Note verdicts); the research workflow reads it. |
 | `cache/` | Every HTTP response the run used, in the `--sources` format, so the run can be replayed. |
 | `extractions/` | One file per note whose extraction finished; `--resume` reuses them. |
 | `calls.jsonl` | Every model call, written the moment it returns (cost meter and report read it). |
@@ -56,8 +73,10 @@ settings digest (`20261123T120000Z-1a2b3c`).
 **Exit codes:** 0 finished; 1 finished with rejected claims, notes that failed to parse or failed
 model calls; 2 setup error (including an OpenRouter endpoint that refuses the run's settings);
 3 stopped by the cost cap (partial pack written); 130 interrupted by Ctrl-C (resumable). When several
-apply, the highest wins. With `--ci` (V1.1) only setup errors fail: 2 for a setup error, otherwise 0,
-because the check in the research workflow must never block.
+apply, the highest wins. With `--ci` (V1.1) only setup errors fail: 2 for a setup error (including
+`model_setup`), otherwise 0, also at the cost cap, because the check in the research workflow must
+never block. `--ci` changes nothing else; it is recorded in `run.json` but is not part of the
+settings digest, so `--resume` may add or drop it.
 
 ## Claims
 
@@ -97,9 +116,9 @@ unknown fields are rejected:
 | `version` | affected range, fixed version, "no fix yet" | code |
 | `date` | published, fixed, disclosed, reported | code, else judge |
 | `product` | the affected product or package, the vendor | code where an API names it, else judge |
-| `taxonomy` | ATLAS IDs and names (version pinned), OWASP IDs with year; local `GRN-*` codes | code (ATLAS YAML, OWASP tables); local codes never (`not_checked`) |
+| `taxonomy` | ATLAS IDs and names (version pinned), OWASP IDs with year; local `GRN-*` codes | code (ATLAS YAML; OWASP tables once David adds them, until then `not_checked`); local codes never (`not_checked`) |
 | `scope_payout` | bounty scope, payout figures, program rules | not extracted from V1.1 (ADR 0003: bounty amounts are unimportant) |
-| `prose` | what a write-up or spec says | judge |
+| `prose` | what a write-up or spec says | judge (V2); not extracted from V1.1 |
 | `decision` | items an old note marks as David's decision | never checked; listed as decisions |
 
 **Extraction** is an LLM step with structured output, one call per note section (a forced tool call
@@ -109,11 +128,19 @@ names the rejection: the shape (unknown fields rejected), a known `type`, `lines
 pattern **and written in the note**, every URL in `entities` and `cited_urls` written in the note,
 and the typed value. So the extractor can't invent claims, IDs or sources. Rejected claims are
 listed in the report, never kept. From V1.1 the extraction asks only for the hard-fact types
-(`identifier` to `taxonomy` in the table above); prose comes back with the judge in V2 (ADR 0003). Notes marked `decision: awaiting-david` (only in notes from before
-the research flow was rebuilt) yield one `decision` entry per section without a model call. From
-V1.1 the extraction leaves out what the research flow calls unimportant (ADR 0003): bounty amounts
-and the dates of events, competitions and deadlines. A `scope_payout` claim the model returns anyway
-is skipped and counted, not rejected.
+(`identifier` to `taxonomy` in the table above); prose comes back with the judge in V2 (ADR 0003).
+The prompt names the value format per type (date precision, severity labels, the comparator form of
+version ranges, the product fields). Notes marked `decision: awaiting-david` (only in notes from
+before the research flow was rebuilt) yield one `decision` entry per section without a model call.
+From V1.1 the extraction leaves out what the research flow calls unimportant (ADR 0003): bounty
+amounts and the dates of events, competitions, deadlines and programme timelines. A `prose`,
+`scope_payout` or `decision` claim the model returns anyway is skipped before the checks and counted
+by type (`skipped_by_type` in `report.json`), not rejected; `summary.md` groups rejections by type
+and reason.
+
+A section whose answer holds no structured result is retried once (V1.1). If the second answer has
+none either, the section is an error that records the finish reason the API reported (for example
+`length`), never provider text.
 
 ## Statuses
 
@@ -163,11 +190,22 @@ selected note gets a verdict:
 - `new_finding` entries never block (rule 6): a missing official fact is not an error, and an
   unrecorded conflict sits next to a claim that is itself `verified`.
 - Rejected and skipped claims don't count either way.
+- A hard fact is decided when it is `verified` or `contradicted`; `unclear` claims are not decided
+  (ADR 0004).
+- **`no_verdict` wins** (ADR 0004): a note that failed to parse, waits for David's decision, had a
+  section that failed extraction or was not reached before the run stopped is `no_verdict` with that
+  reason, even if a claim of it would block. `not_verified` is only for a note checked in full. When
+  several reasons apply, the first of `parse_error`, `decision_note`, `extraction_failed`,
+  `not_reached`, `no_hard_fact` is given.
 - nuthatch never sets a note back to `unverified`; it only says which notes may be lifted.
 
-`verdicts.json` lists the notes in note order with `note_path`, `verdict`, `status_before` (the
-note's `status` as the loader read it), `hard_facts` (decided hard-fact claims), counts per status,
-and `blocking` (claim IDs with status and reason) or `reason` for `no_verdict`.
+`verdicts.json` is an array of the selected notes in note order (a parse error after the parsed
+notes). Every entry has `note_path` (relative to `--notes`), `verdict`, `status_before` (the note's
+`status` as the loader read it, or `null`), `hard_facts` (the number of decided hard-fact claims),
+`counts` per status, `blocking` (claim IDs with status and reason; empty when nothing blocks, and
+also filled for a `no_verdict` note) and `reason` (set only for `no_verdict`). `summary.md` and
+`report.json` carry the same verdicts; `summary.md` as a table with the note, the verdict, the hard
+facts and why.
 
 ### Pack entry
 
@@ -231,7 +269,8 @@ Evidence is gathered in this order and stops at the first source that settles th
 1. **Structured APIs** (no LLM): GitHub global advisory API (`/advisories/{ghsa}`) and repository
    advisory API (`/repos/{owner}/{repo}/security-advisories/{ghsa}`), CVE.org (CVE Services
    `cveawg.mitre.org/api/cve/{id}`), NVD API 2.0, the ATLAS YAML of a pinned release, OWASP tables
-   kept in `data/owasp/` with their year, HackerOne public report JSON (V2).
+   kept in `data/owasp/` with their year (none yet; until David adds them, OWASP claims stay
+   `unclear` / `not_checked`), HackerOne public report JSON (V2).
 2. **Cited URLs** from the claim or the note's `sources`, fetched as plain HTTP (no JavaScript, no
    cookies, no login), HTML converted to text, size-capped. Long pages are split and indexed with
    LlamaIndex; the judge sees the top passages for the claim, with their offsets.
@@ -247,8 +286,8 @@ CVE.org records are read from the CNA container (an ADP container's CVSS only wh
 none); NVD records from NVD's own `Primary` metrics and weaknesses. A CVE that a GHSA record already
 lists as an alias reuses that lookup instead of searching GitHub again. The ATLAS release is
 fetched once per run, and its sha256 and `collection.version` must match the pin in
-`config/defaults.toml`; an offline `--sources` folder may pin a synthetic release instead
-(`pins.toml`, ADR 0002).
+`src/nuthatch/defaults.toml` (packaged with the tool, so an installed release finds it too); an
+offline `--sources` folder may pin a synthetic release instead (`pins.toml`, ADR 0002).
 
 **No network by default.** Without `--online`, evidence comes only from `--sources <dir>`: recorded
 fixtures or the cache of an earlier run. A source that isn't there gives `unclear` with reason
@@ -278,8 +317,9 @@ load_notes ──> extract (per note) ──> fan out per claim (Send)
 - Ctrl-C can lose LangGraph's writes for tasks that finished inside the interrupted step, so each
   note's finished extraction is also saved in `extractions/` and reused, every model call goes into
   `calls.jsonl` at once, and lookups replay from the run's cache. `--resume <run_id>` needs the
-  original `--notes`, `--paths`, `--model`, `--sources` and `--online` (the settings digest is
-  checked), so live switches stay visible on the command line. `--max-cost` may change.
+  original `--notes`, `--paths`, `--range`, `--model`, `--sources` and `--online` (the settings
+  digest is checked), so live switches stay visible on the command line. `--max-cost` and `--ci`
+  may change.
 
 ## Untrusted input
 
@@ -311,8 +351,8 @@ written by strangers. Both are data.
   reported usage; the run stops before a call that could cross the cap and says how far it got.
   Before each call, spent so far plus the most expensive call so far must stay under the cap; before
   the first call, the prompt's input tokens (one per three characters) plus the maximum output
-  tokens at the list price in `config/defaults.toml`. Calls in flight count with their reservation.
-  A live model without a list price there is refused. In V1 the cap can only stop extraction: claims
+  tokens at the list price in `src/nuthatch/defaults.toml`. Calls in flight count with their
+  reservation. A live model without a list price there is refused. In V1 the cap can only stop extraction: claims
   already extracted are still checked by code, and the notes not reached are listed.
 - OpenRouter answers 401, 402, 403 or 404 (no endpoint with zero data retention and forced tool
   calls) stop extraction as a setup error (exit 2); other failed calls are listed per section and
@@ -326,7 +366,9 @@ That run extracted prose too and had no judge; V1.1 extracts only hard facts.
 
 **In the research workflow** (ADR 0003, V1.1) nuthatch runs live after every merge: the OpenRouter key
 is an Actions secret of the private research repository, the cap applies per run, and a monthly limit
-sits on the OpenRouter key itself. `GITHUB_TOKEN` stays read-only for public data.
+sits on the OpenRouter key itself. `GITHUB_TOKEN` stays read-only. The workflow, its secrets and
+an example are described in [research-workflow.md](research-workflow.md); the release it installs
+carries its defaults inside the package (`src/nuthatch/defaults.toml`).
 
 ## Evaluation
 
@@ -370,7 +412,7 @@ customers, David's employer.
 | Milestone | Content |
 | --- | --- |
 | V1 | Skeleton, CI, notes loader, claim extraction, advisory and ATLAS lookups, code comparison, pack writer, cost cap, first live run on a few real notes |
-| V1.1 | Selection by git range, note verdicts (`verdicts.json`), CI mode, research rules (no bounty amounts or event dates, local `GRN-*` codes), OWASP tables if David adds them, version 0.2.0, a page on the research workflow |
+| V1.1 (done) | Selection by git range, note verdicts (`verdicts.json`), CI mode, research rules (hard facts only, no bounty amounts or event dates, local `GRN-*` codes, no advisory means `not_checked`), one retry per section, version 0.2.0, defaults packaged for installed releases, a page on the research workflow. OWASP tables not built: David hasn't added `data/owasp/` yet |
 | V2 (only if needed) | Cited-URL evidence, LlamaIndex passages, LLM judge, judge-decided claims in the note verdict, planted errors, `nuthatch eval` |
 | Dropped (ADR 0003) | The old V3: review step, delta request, German summary, blind adjudication, holdout numbers. Gold import and agreement with Wren from the old V2. |
 | Later | cowbird attacks the verifier (success: a false claim comes out `verified`); cross-note conflicts through a per-run index of the checkout (verified notes only, built at the run's SHA; no Grove, no QMD) |

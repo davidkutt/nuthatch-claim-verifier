@@ -1,8 +1,14 @@
 """Claim extraction: one structured-output call per note section, then the code checks.
 
 The model gets the extraction schema as a forced tool call. Each claim in the reply is validated
-on its own (``claims.check``), so one bad claim never costs the rest of its section. Notes marked
-``decision: awaiting-david`` yield one ``decision`` claim per section without a model call.
+on its own (``claims.check``), so one bad claim never costs the rest of its section. A claim of a
+type the research flow leaves out (``scope_payout``, ``prose``, ``decision``) is dropped before the
+checks and counted as skipped, never rejected. Notes marked ``decision: awaiting-david`` yield one
+``decision`` claim per section without a model call.
+
+A section whose answer holds no structured result is retried once. If the second answer fails too,
+the section is an error that records the finish reason the API reported when it is a plain token
+(``length``, ``content_filter``); provider text never reaches the report.
 
 The cost cap is checked before every call. Once it is reached, or the model endpoint refuses the
 run's settings (missing key, no credit, no endpoint with zero data retention), the remaining
@@ -11,6 +17,7 @@ sections of every note are skipped and listed as not reached.
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -22,7 +29,14 @@ from pydantic import BaseModel, ConfigDict
 
 from nuthatch.claims.check import check_claim
 from nuthatch.claims.prompt import build_messages, prompt_chars
-from nuthatch.claims.schema import Claim, ExtractionResult, RejectedClaim, claim_from_dict
+from nuthatch.claims.schema import (
+    SKIPPED_TYPES,
+    Claim,
+    ExtractionResult,
+    RejectedClaim,
+    SkippedClaim,
+    claim_from_dict,
+)
 from nuthatch.cost import (
     CHARS_PER_TOKEN_ESTIMATE,
     CallRecord,
@@ -34,6 +48,11 @@ from nuthatch.llm import EXTRACTION_TOOL
 from nuthatch.notes.loader import Note, Section
 
 StopReason = Literal["cost_cap", "model_setup"]
+
+MAX_ATTEMPTS = 2
+"""One call per section, plus one retry when the answer holds no structured result."""
+_FINISH_REASON = re.compile(r"[a-z_]+")
+"""A finish reason worth reporting: ``length``, ``content_filter``; never provider text."""
 
 _FATAL_STATUS = {
     401: "OpenRouter rejected the API key (401)",
@@ -61,6 +80,7 @@ class NoteExtraction(_Strict):
     claims: tuple[dict[str, object], ...] = ()
     """Checked claims as JSON-ready dicts, ``claim_id`` still empty."""
     rejected: tuple[RejectedClaim, ...] = ()
+    skipped: tuple[SkippedClaim, ...] = ()
     calls: tuple[CallRecord, ...] = ()
     errors: tuple[SectionError, ...] = ()
     sections_not_reached: tuple[int, ...] = ()
@@ -117,7 +137,9 @@ def _usage(reply: AIMessage) -> tuple[int, int, float | None]:
     return int(usage.get("input_tokens", 0)), int(usage.get("output_tokens", 0)), reported
 
 
-def _raw_claims(reply: AIMessage) -> list[object] | None:
+def _raw_claims(reply: AIMessage | None) -> list[object] | None:
+    if reply is None:
+        return None
     for call in reply.tool_calls:
         if call["name"] == EXTRACTION_TOOL:
             claims: object = call["args"].get("claims", [])
@@ -125,9 +147,93 @@ def _raw_claims(reply: AIMessage) -> list[object] | None:
     return None
 
 
+def _skipped(raw: object, note: Note, section: Section) -> SkippedClaim | None:
+    """A claim of a type the research flow leaves out, or ``None`` to let the checks decide."""
+    if not isinstance(raw, Mapping):
+        return None
+    data = cast("Mapping[str, object]", raw)
+    claim_type = data.get("type")
+    if claim_type not in SKIPPED_TYPES:
+        return None  # an unknown type still goes through the checks and is rejected there
+    first, last = data.get("first_line"), data.get("last_line")
+    lines = (first, last) if isinstance(first, int) and isinstance(last, int) else None
+    return SkippedClaim(
+        note_path=note.path, section=section.index, type=str(claim_type), lines=lines
+    )
+
+
+def _no_structured_result(reply: AIMessage | None) -> str:
+    """The section error for an answer without the tool call, with its finish reason if usable."""
+    reason = reply.response_metadata.get("finish_reason") if reply is not None else None
+    if isinstance(reason, str) and _FINISH_REASON.fullmatch(reason):
+        return f"the model returned no structured result (finish reason: {reason})"
+    return "the model returned no structured result"
+
+
 async def _call(model: BaseChatModel, note: Note, section: Section) -> AIMessage:
     bound = model.bind_tools([ExtractionResult], tool_choice=EXTRACTION_TOOL)
     return await bound.ainvoke(build_messages(note, section))
+
+
+@dataclass(frozen=True)
+class _Attempt:
+    """One model call for one section: its reply and record, or why there is no reply to use."""
+
+    reply: AIMessage | None = None
+    record: CallRecord | None = None
+    error: SectionError | None = None
+    stopped: bool = False
+    """The cost cap or a model setup error ended the run's extraction before this call."""
+
+
+async def _call_once(
+    note: Note,
+    section: Section,
+    *,
+    model: BaseChatModel,
+    model_name: str,
+    meter: CostMeter,
+    control: RunControl,
+) -> _Attempt:
+    chars = prompt_chars(build_messages(note, section))
+    try:
+        reserved = await meter.reserve(chars)
+    except CostCapReachedError as exc:
+        control.stop("cost_cap", str(exc))
+        return _Attempt(stopped=True)
+    started = time.perf_counter()
+    try:
+        reply = await _call(model, note, section)
+    except Exception as exc:  # one failing call must not end the run
+        meter.settle(reserved, None)
+        status = getattr(exc, "status_code", None)
+        if isinstance(status, int) and status in _FATAL_STATUS:
+            control.stop("model_setup", _FATAL_STATUS[status])
+            return _Attempt(stopped=True)
+        where = f" ({status})" if isinstance(status, int) else ""
+        return _Attempt(
+            error=SectionError(
+                note_path=note.path,
+                section=section.index,
+                message=f"model call failed: {type(exc).__name__}{where}",
+            )
+        )
+    input_tokens, output_tokens, reported = _usage(reply)
+    input_tokens = input_tokens or -(-chars // CHARS_PER_TOKEN_ESTIMATE)
+    record = CallRecord(
+        note_path=note.path,
+        section=section.index,
+        model=model_name,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        cost_usd=reported
+        if reported is not None
+        else tokens_cost(meter.price, input_tokens, output_tokens),
+        cost_source="reported" if reported is not None else "estimated",
+        latency_s=round(time.perf_counter() - started, 4),
+    )
+    meter.settle(reserved, record)
+    return _Attempt(reply=reply, record=record)
 
 
 async def extract_note(
@@ -143,6 +249,7 @@ async def extract_note(
         return NoteExtraction(note_path=note.path, claims=tuple(claims))
     claims: list[dict[str, object]] = []
     rejected: list[RejectedClaim] = []
+    skipped: list[SkippedClaim] = []
     calls: list[CallRecord] = []
     errors: list[SectionError] = []
     not_reached: list[int] = []
@@ -150,59 +257,38 @@ async def extract_note(
         if control.stop_reason is not None:
             not_reached.append(section.index)
             continue
-        chars = prompt_chars(build_messages(note, section))
-        try:
-            reserved = await meter.reserve(chars)
-        except CostCapReachedError as exc:
-            control.stop("cost_cap", str(exc))
+        attempt = _Attempt()
+        for _attempt_number in range(MAX_ATTEMPTS):
+            attempt = await _call_once(
+                note, section, model=model, model_name=model_name, meter=meter, control=control
+            )
+            if attempt.record is not None:
+                calls.append(attempt.record)
+            if attempt.stopped or attempt.error is not None:
+                break
+            if _raw_claims(attempt.reply) is not None:
+                break
+        if attempt.stopped:
             not_reached.append(section.index)
             continue
-        started = time.perf_counter()
-        try:
-            reply = await _call(model, note, section)
-        except Exception as exc:  # one failing call must not end the run
-            meter.settle(reserved, None)
-            status = getattr(exc, "status_code", None)
-            if isinstance(status, int) and status in _FATAL_STATUS:
-                control.stop("model_setup", _FATAL_STATUS[status])
-                not_reached.append(section.index)
-                continue
-            where = f" ({status})" if isinstance(status, int) else ""
-            errors.append(
-                SectionError(
-                    note_path=note.path,
-                    section=section.index,
-                    message=f"model call failed: {type(exc).__name__}{where}",
-                )
-            )
+        if attempt.error is not None:
+            errors.append(attempt.error)
             continue
-        input_tokens, output_tokens, reported = _usage(reply)
-        input_tokens = input_tokens or -(-chars // CHARS_PER_TOKEN_ESTIMATE)
-        record = CallRecord(
-            note_path=note.path,
-            section=section.index,
-            model=model_name,
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
-            cost_usd=reported
-            if reported is not None
-            else tokens_cost(meter.price, input_tokens, output_tokens),
-            cost_source="reported" if reported is not None else "estimated",
-            latency_s=round(time.perf_counter() - started, 4),
-        )
-        meter.settle(reserved, record)
-        calls.append(record)
-        raw = _raw_claims(reply)
+        raw = _raw_claims(attempt.reply)
         if raw is None:
             errors.append(
                 SectionError(
                     note_path=note.path,
                     section=section.index,
-                    message="the model returned no structured result",
+                    message=_no_structured_result(attempt.reply),
                 )
             )
             continue
         for item in raw:
+            left_out = _skipped(item, note, section)
+            if left_out is not None:
+                skipped.append(left_out)
+                continue
             checked = check_claim(item, note)
             if isinstance(checked, RejectedClaim):
                 rejected.append(checked)
@@ -212,6 +298,7 @@ async def extract_note(
         note_path=note.path,
         claims=tuple(claims),
         rejected=tuple(rejected),
+        skipped=tuple(skipped),
         calls=tuple(calls),
         errors=tuple(errors),
         sections_not_reached=tuple(not_reached),

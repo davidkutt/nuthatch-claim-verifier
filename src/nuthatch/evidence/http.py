@@ -10,8 +10,8 @@ Every fetch goes through ``HttpClient.get``:
   per fetch. The guarded network backend resolves every host itself, refuses private, loopback,
   link-local and other non-public addresses, and connects to the address it checked, so a DNS
   answer can't change between the check and the connection. TLS still verifies the hostname.
-- **Per-host rate limits** (token buckets from ``config/defaults.toml``) and retries with backoff
-  on 429 and 5xx (``Retry-After`` honoured up to a cap).
+- **Per-host rate limits** (token buckets from ``src/nuthatch/defaults.toml``) and retries with
+  backoff on 429 and 5xx (``Retry-After`` honoured up to a cap).
 - **Keys stay on their host.** A key is sent only in requests to the host it belongs to; a redirect
   to another host goes out without it. Keys are never cached, logged or recorded.
 - **Every response is cached** in the run folder in the same format ``--sources`` reads: one

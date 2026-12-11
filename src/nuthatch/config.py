@@ -1,16 +1,26 @@
-"""Settings from ``config/defaults.toml`` (model, HTTP limits, rate limits, ATLAS pin)."""
+"""Settings from the packaged ``defaults.toml`` (model, HTTP limits, rate limits, ATLAS pin).
+
+The defaults ship inside the package: an installed wheel (``uv tool install``, ``uvx``) has no
+repository layout around it, so the file is found through ``importlib.resources`` and never by
+walking up from ``__file__``.
+"""
 
 from __future__ import annotations
 
 import hashlib
 import tomllib
+from importlib.resources import files
 from pathlib import Path
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
-DEFAULTS_FILE = CONFIG_DIR / "defaults.toml"
+DEFAULTS_RESOURCE = "defaults.toml"
+
+
+def defaults_file() -> Path:
+    """The defaults file packaged with ``nuthatch``."""
+    return Path(str(files("nuthatch").joinpath(DEFAULTS_RESOURCE)))
 
 
 class _Strict(BaseModel):
@@ -79,22 +89,24 @@ class ConfigError(RuntimeError):
     pass
 
 
-def load_config(path: Path = DEFAULTS_FILE) -> Config:
+def load_config(path: Path | None = None) -> Config:
+    """Read the settings; ``path`` defaults to the packaged file."""
+    source = defaults_file() if path is None else path
     try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
+        data = tomllib.loads(source.read_text(encoding="utf-8"))
         return Config.model_validate(data)
     except OSError as exc:
-        msg = f"cannot read {path}: {exc.strerror or type(exc).__name__}"
+        msg = f"cannot read {source}: {exc.strerror or type(exc).__name__}"
         raise ConfigError(msg) from None
     except tomllib.TOMLDecodeError as exc:
-        msg = f"{path} is not valid TOML: {exc}"
+        msg = f"{source} is not valid TOML: {exc}"
         raise ConfigError(msg) from None
     except ValidationError as exc:
         fields = ", ".join(
             ".".join(str(p) for p in error["loc"])
             for error in exc.errors(include_input=False, include_url=False)
         )
-        msg = f"{path} has invalid settings: {fields}"
+        msg = f"{source} has invalid settings: {fields}"
         raise ConfigError(msg) from None
 
 

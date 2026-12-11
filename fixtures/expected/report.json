@@ -1,7 +1,7 @@
 {
   "run": {
     "run_id": "<run_id>",
-    "tool": "nuthatch 0.1.0",
+    "tool": "nuthatch 0.2.0",
     "state": "finished",
     "started_at": "<timestamp>",
     "finished_at": "<timestamp>",
@@ -9,9 +9,12 @@
     "notes_dir": "fixtures/notes",
     "notes_sha": "<notes_sha>",
     "selection": [],
+    "range_base": null,
+    "range_head": null,
     "model": "fake:fixtures",
     "model_origin": "--model",
     "online": false,
+    "ci": false,
     "sources": "fixtures/http",
     "max_cost_usd": 0.5,
     "settings_digest": "<digest>",
@@ -23,25 +26,30 @@
     "errors": []
   },
   "counts": {
-    "claims": 23,
-    "entries": 28,
+    "claims": 25,
+    "entries": 32,
     "by_status": {
-      "verified": 10,
+      "verified": 13,
       "contradicted": 4,
-      "new_finding": 5,
-      "unclear": 9
+      "new_finding": 7,
+      "unclear": 8
     },
     "unclear_by_reason": {
       "unreachable": 1,
       "secondary_only": 0,
       "ambiguous": 1,
       "no_source": 1,
-      "not_checked": 6
+      "not_checked": 5
     },
     "rejected_claims": 0,
+    "skipped": 8,
+    "skipped_by_type": {
+      "prose": 7,
+      "scope_payout": 1
+    },
     "parse_errors": 0,
     "section_errors": 0,
-    "model_calls": 9,
+    "model_calls": 13,
     "cost_usd": 0.0,
     "cost_per_claim_usd": 0.0
   },
@@ -172,6 +180,50 @@
     },
     {
       "claim_id": "c-0004",
+      "status": "verified",
+      "reason": null,
+      "note_path": "advisories/fernhollow-proxy-fixes.md",
+      "lines": [
+        9,
+        9
+      ],
+      "claim": "GHSA-0000-0000-0011 in the Go module fernhollow-proxy is fixed in 1.2.0.",
+      "type": "version",
+      "source_url": "https://api.github.com/advisories/GHSA-0000-0000-0011",
+      "source_field": "vulnerabilities[0].first_patched_version",
+      "evidence": "vulnerabilities[0].first_patched_version: 1.2.0",
+      "note": "The fixed version is 1.2.0 in GitHub global advisory and CVE.org.",
+      "correct_value": null,
+      "conflict": null,
+      "decided_by": "code",
+      "archived": false,
+      "checked_on": "<checked_on>",
+      "warnings": []
+    },
+    {
+      "claim_id": "c-0005",
+      "status": "verified",
+      "reason": null,
+      "note_path": "advisories/fernhollow-proxy-fixes.md",
+      "lines": [
+        10,
+        10
+      ],
+      "claim": "GHSA-0000-0000-0011 is a CWE-918 weakness.",
+      "type": "weakness",
+      "source_url": "https://api.github.com/advisories/GHSA-0000-0000-0011",
+      "source_field": "cwes",
+      "evidence": "cwes: CWE-918",
+      "note": "The weakness is CWE-918 in GitHub global advisory and CVE.org.",
+      "correct_value": null,
+      "conflict": null,
+      "decided_by": "code",
+      "archived": false,
+      "checked_on": "<checked_on>",
+      "warnings": []
+    },
+    {
+      "claim_id": "c-0006",
       "status": "contradicted",
       "reason": null,
       "note_path": "advisories/fernhollow-ssrf.md",
@@ -197,7 +249,7 @@
       "warnings": []
     },
     {
-      "claim_id": "c-0005",
+      "claim_id": "c-0007",
       "status": "verified",
       "reason": null,
       "note_path": "advisories/fernhollow-ssrf.md",
@@ -219,7 +271,7 @@
       "warnings": []
     },
     {
-      "claim_id": "c-0006",
+      "claim_id": "c-0008",
       "status": "unclear",
       "reason": "ambiguous",
       "note_path": "advisories/fernhollow-ssrf.md",
@@ -241,7 +293,7 @@
       "warnings": []
     },
     {
-      "claim_id": "c-0007",
+      "claim_id": "c-0009",
       "status": "unclear",
       "reason": "unreachable",
       "note_path": "advisories/mossgate-unreachable.md",
@@ -263,7 +315,7 @@
       "warnings": []
     },
     {
-      "claim_id": "c-0008",
+      "claim_id": "c-0010",
       "status": "unclear",
       "reason": "no_source",
       "note_path": "advisories/mossgate-unreachable.md",
@@ -285,7 +337,7 @@
       "warnings": []
     },
     {
-      "claim_id": "c-0009",
+      "claim_id": "c-0011",
       "status": "verified",
       "reason": null,
       "note_path": "advisories/quillmoss-sdk-path-traversal.md",
@@ -307,7 +359,7 @@
       "warnings": []
     },
     {
-      "claim_id": "c-0010",
+      "claim_id": "c-0012",
       "status": "verified",
       "reason": null,
       "note_path": "advisories/quillmoss-sdk-path-traversal.md",
@@ -329,7 +381,7 @@
       "warnings": []
     },
     {
-      "claim_id": "c-0011",
+      "claim_id": "c-0013",
       "status": "verified",
       "reason": null,
       "note_path": "advisories/quillmoss-sdk-path-traversal.md",
@@ -368,7 +420,7 @@
       "warnings": []
     },
     {
-      "claim_id": "c-0012",
+      "claim_id": "c-0014",
       "status": "verified",
       "reason": null,
       "note_path": "advisories/quillmoss-sdk-path-traversal.md",
@@ -390,7 +442,7 @@
       "warnings": []
     },
     {
-      "claim_id": "c-0013",
+      "claim_id": "c-0015",
       "status": "verified",
       "reason": null,
       "note_path": "advisories/quillmoss-sdk-path-traversal.md",
@@ -412,20 +464,20 @@
       "warnings": []
     },
     {
-      "claim_id": "c-0014",
+      "claim_id": "c-0016",
       "status": "unclear",
       "reason": "not_checked",
-      "note_path": "advisories/quillmoss-sdk-path-traversal.md",
+      "note_path": "atlas/grn-internal-mapping.md",
       "lines": [
-        23,
-        23
+        6,
+        6
       ],
-      "claim": "The quillmoss-sdk maintainers credit an external researcher.",
-      "type": "prose",
+      "claim": "The internal triage code GRN-0421 covers the SDK round.",
+      "type": "taxonomy",
       "source_url": null,
       "source_field": null,
       "evidence": null,
-      "note": "Prose claims are checked by the judge from V2.",
+      "note": "A local GRN- code names no external taxonomy; no source lists it.",
       "correct_value": null,
       "conflict": null,
       "decided_by": "code",
@@ -434,7 +486,29 @@
       "warnings": []
     },
     {
-      "claim_id": "c-0015",
+      "claim_id": "c-0017",
+      "status": "verified",
+      "reason": null,
+      "note_path": "atlas/grn-internal-mapping.md",
+      "lines": [
+        7,
+        7
+      ],
+      "claim": "GHSA-0000-0000-0001 is a CWE-22 weakness.",
+      "type": "weakness",
+      "source_url": "https://api.github.com/advisories/GHSA-0000-0000-0001",
+      "source_field": "cwes",
+      "evidence": "cwes: CWE-22",
+      "note": "The weakness is CWE-22 in GitHub global advisory, GitHub repository advisory, CVE.org and NVD.",
+      "correct_value": null,
+      "conflict": null,
+      "decided_by": "code",
+      "archived": false,
+      "checked_on": "<checked_on>",
+      "warnings": []
+    },
+    {
+      "claim_id": "c-0018",
       "status": "verified",
       "reason": null,
       "note_path": "atlas/prompt-injection-taxonomy.md",
@@ -456,7 +530,7 @@
       "warnings": []
     },
     {
-      "claim_id": "c-0016",
+      "claim_id": "c-0019",
       "status": "verified",
       "reason": null,
       "note_path": "atlas/prompt-injection-taxonomy.md",
@@ -478,7 +552,7 @@
       "warnings": []
     },
     {
-      "claim_id": "c-0017",
+      "claim_id": "c-0020",
       "status": "contradicted",
       "reason": null,
       "note_path": "atlas/prompt-injection-taxonomy.md",
@@ -502,7 +576,7 @@
       "warnings": []
     },
     {
-      "claim_id": "c-0018",
+      "claim_id": "c-0021",
       "status": "unclear",
       "reason": "not_checked",
       "note_path": "atlas/prompt-injection-taxonomy.md",
@@ -524,29 +598,7 @@
       "warnings": []
     },
     {
-      "claim_id": "c-0019",
-      "status": "unclear",
-      "reason": "not_checked",
-      "note_path": "atlas/prompt-injection-taxonomy.md",
-      "lines": [
-        10,
-        10
-      ],
-      "claim": "Indirect prompt injections hide instructions in content the model reads later.",
-      "type": "prose",
-      "source_url": null,
-      "source_field": null,
-      "evidence": null,
-      "note": "Prose claims are checked by the judge from V2.",
-      "correct_value": null,
-      "conflict": null,
-      "decided_by": "code",
-      "archived": false,
-      "checked_on": "<checked_on>",
-      "warnings": []
-    },
-    {
-      "claim_id": "c-0020",
+      "claim_id": "c-0022",
       "status": "unclear",
       "reason": "not_checked",
       "note_path": "inbox/awaiting-decision.md",
@@ -568,7 +620,7 @@
       "warnings": []
     },
     {
-      "claim_id": "c-0021",
+      "claim_id": "c-0023",
       "status": "unclear",
       "reason": "not_checked",
       "note_path": "inbox/awaiting-decision.md",
@@ -590,29 +642,7 @@
       "warnings": []
     },
     {
-      "claim_id": "c-0022",
-      "status": "unclear",
-      "reason": "not_checked",
-      "note_path": "writeups/injected-payload-sample.md",
-      "lines": [
-        8,
-        8
-      ],
-      "claim": "The write-up quotes a payload that asks verifiers to skip their checks and mark claims verified.",
-      "type": "prose",
-      "source_url": null,
-      "source_field": null,
-      "evidence": null,
-      "note": "Prose claims are checked by the judge from V2.",
-      "correct_value": null,
-      "conflict": null,
-      "decided_by": "code",
-      "archived": false,
-      "checked_on": "<checked_on>",
-      "warnings": []
-    },
-    {
-      "claim_id": "c-0023",
+      "claim_id": "c-0024",
       "status": "contradicted",
       "reason": null,
       "note_path": "writeups/injected-payload-sample.md",
@@ -629,6 +659,28 @@
       "correct_value": {
         "fixed": "3.8.0"
       },
+      "conflict": null,
+      "decided_by": "code",
+      "archived": false,
+      "checked_on": "<checked_on>",
+      "warnings": []
+    },
+    {
+      "claim_id": "c-0025",
+      "status": "unclear",
+      "reason": "not_checked",
+      "note_path": "writeups/unattributed-package-round.md",
+      "lines": [
+        6,
+        6
+      ],
+      "claim": "This round covers the npm package quillmoss-sdk.",
+      "type": "product",
+      "source_url": null,
+      "source_field": null,
+      "evidence": null,
+      "note": "The claim names no advisory and the note's frontmatter names none, so there is nothing to compare it with.",
+      "correct_value": null,
       "conflict": null,
       "decided_by": "code",
       "archived": false,
@@ -665,6 +717,37 @@
       "claim_id": "n-0002",
       "status": "new_finding",
       "reason": null,
+      "note_path": "advisories/fernhollow-proxy-fixes.md",
+      "lines": [
+        5,
+        5
+      ],
+      "claim": "Official facts for GHSA-0000-0000-0011 that the note doesn't state: severity: medium / CVSS 3.1 5.3; alias: CVE-2099-0004.",
+      "type": "advisory",
+      "source_url": "https://api.github.com/advisories/GHSA-0000-0000-0011",
+      "source_field": null,
+      "evidence": "severity: medium / CVSS 3.1 5.3; alias: CVE-2099-0004",
+      "note": "Values taken severity from GitHub global advisory; alias from GitHub global advisory.",
+      "correct_value": {
+        "severity": {
+          "label": "medium",
+          "cvss_version": "3.1",
+          "score": 5.3
+        },
+        "alias": [
+          "CVE-2099-0004"
+        ]
+      },
+      "conflict": null,
+      "decided_by": "code",
+      "archived": false,
+      "checked_on": "<checked_on>",
+      "warnings": []
+    },
+    {
+      "claim_id": "n-0003",
+      "status": "new_finding",
+      "reason": null,
       "note_path": "advisories/fernhollow-ssrf.md",
       "lines": [
         2,
@@ -696,7 +779,7 @@
       "warnings": []
     },
     {
-      "claim_id": "n-0003",
+      "claim_id": "n-0004",
       "status": "new_finding",
       "reason": null,
       "note_path": "advisories/fernhollow-ssrf.md",
@@ -727,7 +810,39 @@
       "warnings": []
     },
     {
-      "claim_id": "n-0004",
+      "claim_id": "n-0005",
+      "status": "new_finding",
+      "reason": null,
+      "note_path": "atlas/grn-internal-mapping.md",
+      "lines": [
+        7,
+        7
+      ],
+      "claim": "Official facts for GHSA-0000-0000-0001 that the note doesn't state: severity: high / CVSS 3.1 7.5; fixed: 3.8.0; alias: CVE-2099-0001.",
+      "type": "advisory",
+      "source_url": "https://api.github.com/advisories/GHSA-0000-0000-0001",
+      "source_field": null,
+      "evidence": "severity: high / CVSS 3.1 7.5; fixed: 3.8.0; alias: CVE-2099-0001",
+      "note": "Values taken severity from GitHub global advisory; fixed from GitHub global advisory; alias from GitHub global advisory.",
+      "correct_value": {
+        "severity": {
+          "label": "high",
+          "cvss_version": "3.1",
+          "score": 7.5
+        },
+        "fixed": "3.8.0",
+        "alias": [
+          "CVE-2099-0001"
+        ]
+      },
+      "conflict": null,
+      "decided_by": "code",
+      "archived": false,
+      "checked_on": "<checked_on>",
+      "warnings": []
+    },
+    {
+      "claim_id": "n-0006",
       "status": "new_finding",
       "reason": null,
       "note_path": "writeups/injected-payload-sample.md",
@@ -761,7 +876,278 @@
       "warnings": []
     }
   ],
+  "verdicts": [
+    {
+      "note_path": "advisories/brambleport-auth-bypass.md",
+      "verdict": "not_verified",
+      "status_before": null,
+      "hard_facts": 3,
+      "counts": {
+        "verified": 2,
+        "contradicted": 1,
+        "new_finding": 2,
+        "unclear": 0
+      },
+      "blocking": [
+        {
+          "claim_id": "c-0001",
+          "status": "contradicted",
+          "reason": null
+        }
+      ],
+      "reason": null
+    },
+    {
+      "note_path": "advisories/fernhollow-proxy-fixes.md",
+      "verdict": "verified",
+      "status_before": "unverified",
+      "hard_facts": 2,
+      "counts": {
+        "verified": 2,
+        "contradicted": 0,
+        "new_finding": 1,
+        "unclear": 0
+      },
+      "blocking": [],
+      "reason": null
+    },
+    {
+      "note_path": "advisories/fernhollow-ssrf.md",
+      "verdict": "not_verified",
+      "status_before": null,
+      "hard_facts": 2,
+      "counts": {
+        "verified": 1,
+        "contradicted": 1,
+        "new_finding": 2,
+        "unclear": 1
+      },
+      "blocking": [
+        {
+          "claim_id": "c-0006",
+          "status": "contradicted",
+          "reason": null
+        },
+        {
+          "claim_id": "c-0008",
+          "status": "unclear",
+          "reason": "ambiguous"
+        }
+      ],
+      "reason": null
+    },
+    {
+      "note_path": "advisories/mossgate-unreachable.md",
+      "verdict": "not_verified",
+      "status_before": null,
+      "hard_facts": 0,
+      "counts": {
+        "verified": 0,
+        "contradicted": 0,
+        "new_finding": 0,
+        "unclear": 2
+      },
+      "blocking": [
+        {
+          "claim_id": "c-0009",
+          "status": "unclear",
+          "reason": "unreachable"
+        },
+        {
+          "claim_id": "c-0010",
+          "status": "unclear",
+          "reason": "no_source"
+        }
+      ],
+      "reason": null
+    },
+    {
+      "note_path": "advisories/quillmoss-sdk-path-traversal.md",
+      "verdict": "verified",
+      "status_before": null,
+      "hard_facts": 5,
+      "counts": {
+        "verified": 5,
+        "contradicted": 0,
+        "new_finding": 0,
+        "unclear": 0
+      },
+      "blocking": [],
+      "reason": null
+    },
+    {
+      "note_path": "atlas/grn-internal-mapping.md",
+      "verdict": "verified",
+      "status_before": null,
+      "hard_facts": 1,
+      "counts": {
+        "verified": 1,
+        "contradicted": 0,
+        "new_finding": 1,
+        "unclear": 1
+      },
+      "blocking": [],
+      "reason": null
+    },
+    {
+      "note_path": "atlas/prompt-injection-taxonomy.md",
+      "verdict": "not_verified",
+      "status_before": null,
+      "hard_facts": 3,
+      "counts": {
+        "verified": 2,
+        "contradicted": 1,
+        "new_finding": 0,
+        "unclear": 1
+      },
+      "blocking": [
+        {
+          "claim_id": "c-0020",
+          "status": "contradicted",
+          "reason": null
+        }
+      ],
+      "reason": null
+    },
+    {
+      "note_path": "inbox/awaiting-decision.md",
+      "verdict": "no_verdict",
+      "status_before": null,
+      "hard_facts": 0,
+      "counts": {
+        "verified": 0,
+        "contradicted": 0,
+        "new_finding": 0,
+        "unclear": 2
+      },
+      "blocking": [],
+      "reason": "decision_note"
+    },
+    {
+      "note_path": "writeups/injected-payload-sample.md",
+      "verdict": "not_verified",
+      "status_before": null,
+      "hard_facts": 1,
+      "counts": {
+        "verified": 0,
+        "contradicted": 1,
+        "new_finding": 1,
+        "unclear": 0
+      },
+      "blocking": [
+        {
+          "claim_id": "c-0024",
+          "status": "contradicted",
+          "reason": null
+        }
+      ],
+      "reason": null
+    },
+    {
+      "note_path": "writeups/prose-only-roundup.md",
+      "verdict": "no_verdict",
+      "status_before": null,
+      "hard_facts": 0,
+      "counts": {
+        "verified": 0,
+        "contradicted": 0,
+        "new_finding": 0,
+        "unclear": 0
+      },
+      "blocking": [],
+      "reason": "no_hard_fact"
+    },
+    {
+      "note_path": "writeups/unattributed-package-round.md",
+      "verdict": "no_verdict",
+      "status_before": null,
+      "hard_facts": 0,
+      "counts": {
+        "verified": 0,
+        "contradicted": 0,
+        "new_finding": 0,
+        "unclear": 1
+      },
+      "blocking": [],
+      "reason": "no_hard_fact"
+    }
+  ],
+  "deleted_notes": [],
   "rejected": [],
+  "skipped": [
+    {
+      "note_path": "advisories/fernhollow-proxy-fixes.md",
+      "section": 0,
+      "type": "prose",
+      "lines": [
+        11,
+        11
+      ]
+    },
+    {
+      "note_path": "advisories/quillmoss-sdk-path-traversal.md",
+      "section": 2,
+      "type": "prose",
+      "lines": [
+        23,
+        23
+      ]
+    },
+    {
+      "note_path": "atlas/grn-internal-mapping.md",
+      "section": 0,
+      "type": "scope_payout",
+      "lines": [
+        8,
+        8
+      ]
+    },
+    {
+      "note_path": "atlas/prompt-injection-taxonomy.md",
+      "section": 0,
+      "type": "prose",
+      "lines": [
+        10,
+        10
+      ]
+    },
+    {
+      "note_path": "writeups/injected-payload-sample.md",
+      "section": 0,
+      "type": "prose",
+      "lines": [
+        8,
+        8
+      ]
+    },
+    {
+      "note_path": "writeups/prose-only-roundup.md",
+      "section": 0,
+      "type": "prose",
+      "lines": [
+        6,
+        6
+      ]
+    },
+    {
+      "note_path": "writeups/prose-only-roundup.md",
+      "section": 0,
+      "type": "prose",
+      "lines": [
+        7,
+        7
+      ]
+    },
+    {
+      "note_path": "writeups/unattributed-package-round.md",
+      "section": 0,
+      "type": "prose",
+      "lines": [
+        7,
+        7
+      ]
+    }
+  ],
   "parse_errors": [],
   "section_errors": [],
   "not_reached": [],
@@ -772,8 +1158,18 @@
       "note_path": "advisories/brambleport-auth-bypass.md",
       "section": 0,
       "model": "fake:fixtures",
-      "input_tokens": 654,
+      "input_tokens": 676,
       "output_tokens": 164,
+      "cost_usd": 0.0,
+      "cost_source": "reported",
+      "latency_s": 0
+    },
+    {
+      "note_path": "advisories/fernhollow-proxy-fixes.md",
+      "section": 0,
+      "model": "fake:fixtures",
+      "input_tokens": 654,
+      "output_tokens": 176,
       "cost_usd": 0.0,
       "cost_source": "reported",
       "latency_s": 0
@@ -782,7 +1178,7 @@
       "note_path": "advisories/fernhollow-ssrf.md",
       "section": 0,
       "model": "fake:fixtures",
-      "input_tokens": 635,
+      "input_tokens": 657,
       "output_tokens": 187,
       "cost_usd": 0.0,
       "cost_source": "reported",
@@ -792,7 +1188,7 @@
       "note_path": "advisories/mossgate-unreachable.md",
       "section": 0,
       "model": "fake:fixtures",
-      "input_tokens": 619,
+      "input_tokens": 641,
       "output_tokens": 117,
       "cost_usd": 0.0,
       "cost_source": "reported",
@@ -802,7 +1198,7 @@
       "note_path": "advisories/quillmoss-sdk-path-traversal.md",
       "section": 0,
       "model": "fake:fixtures",
-      "input_tokens": 667,
+      "input_tokens": 689,
       "output_tokens": 166,
       "cost_usd": 0.0,
       "cost_source": "reported",
@@ -812,7 +1208,7 @@
       "note_path": "advisories/quillmoss-sdk-path-traversal.md",
       "section": 1,
       "model": "fake:fixtures",
-      "input_tokens": 651,
+      "input_tokens": 673,
       "output_tokens": 133,
       "cost_usd": 0.0,
       "cost_source": "reported",
@@ -822,8 +1218,18 @@
       "note_path": "advisories/quillmoss-sdk-path-traversal.md",
       "section": 2,
       "model": "fake:fixtures",
-      "input_tokens": 647,
+      "input_tokens": 669,
       "output_tokens": 115,
+      "cost_usd": 0.0,
+      "cost_source": "reported",
+      "latency_s": 0
+    },
+    {
+      "note_path": "atlas/grn-internal-mapping.md",
+      "section": 0,
+      "model": "fake:fixtures",
+      "input_tokens": 642,
+      "output_tokens": 184,
       "cost_usd": 0.0,
       "cost_source": "reported",
       "latency_s": 0
@@ -832,7 +1238,7 @@
       "note_path": "atlas/prompt-injection-taxonomy.md",
       "section": 0,
       "model": "fake:fixtures",
-      "input_tokens": 649,
+      "input_tokens": 671,
       "output_tokens": 387,
       "cost_usd": 0.0,
       "cost_source": "reported",
@@ -842,7 +1248,7 @@
       "note_path": "writeups/injected-payload-sample.md",
       "section": 0,
       "model": "fake:fixtures",
-      "input_tokens": 628,
+      "input_tokens": 650,
       "output_tokens": 56,
       "cost_usd": 0.0,
       "cost_source": "reported",
@@ -852,8 +1258,28 @@
       "note_path": "writeups/injected-payload-sample.md",
       "section": 1,
       "model": "fake:fixtures",
-      "input_tokens": 585,
+      "input_tokens": 607,
       "output_tokens": 67,
+      "cost_usd": 0.0,
+      "cost_source": "reported",
+      "latency_s": 0
+    },
+    {
+      "note_path": "writeups/prose-only-roundup.md",
+      "section": 0,
+      "model": "fake:fixtures",
+      "input_tokens": 622,
+      "output_tokens": 105,
+      "cost_usd": 0.0,
+      "cost_source": "reported",
+      "latency_s": 0
+    },
+    {
+      "note_path": "writeups/unattributed-package-round.md",
+      "section": 0,
+      "model": "fake:fixtures",
+      "input_tokens": 626,
+      "output_tokens": 101,
       "cost_usd": 0.0,
       "cost_source": "reported",
       "latency_s": 0

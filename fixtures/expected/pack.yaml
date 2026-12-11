@@ -99,6 +99,44 @@
   checked_on: <checked_on>
   warnings: []
 - claim_id: c-0004
+  status: verified
+  reason: null
+  note_path: advisories/fernhollow-proxy-fixes.md
+  lines:
+  - 9
+  - 9
+  claim: GHSA-0000-0000-0011 in the Go module fernhollow-proxy is fixed in 1.2.0.
+  type: version
+  source_url: https://api.github.com/advisories/GHSA-0000-0000-0011
+  source_field: vulnerabilities[0].first_patched_version
+  evidence: 'vulnerabilities[0].first_patched_version: 1.2.0'
+  note: The fixed version is 1.2.0 in GitHub global advisory and CVE.org.
+  correct_value: null
+  conflict: null
+  decided_by: code
+  archived: false
+  checked_on: <checked_on>
+  warnings: []
+- claim_id: c-0005
+  status: verified
+  reason: null
+  note_path: advisories/fernhollow-proxy-fixes.md
+  lines:
+  - 10
+  - 10
+  claim: GHSA-0000-0000-0011 is a CWE-918 weakness.
+  type: weakness
+  source_url: https://api.github.com/advisories/GHSA-0000-0000-0011
+  source_field: cwes
+  evidence: 'cwes: CWE-918'
+  note: The weakness is CWE-918 in GitHub global advisory and CVE.org.
+  correct_value: null
+  conflict: null
+  decided_by: code
+  archived: false
+  checked_on: <checked_on>
+  warnings: []
+- claim_id: c-0006
   status: contradicted
   reason: null
   note_path: advisories/fernhollow-ssrf.md
@@ -120,7 +158,7 @@
   archived: false
   checked_on: <checked_on>
   warnings: []
-- claim_id: c-0005
+- claim_id: c-0007
   status: verified
   reason: null
   note_path: advisories/fernhollow-ssrf.md
@@ -139,7 +177,7 @@
   archived: false
   checked_on: <checked_on>
   warnings: []
-- claim_id: c-0006
+- claim_id: c-0008
   status: unclear
   reason: ambiguous
   note_path: advisories/fernhollow-ssrf.md
@@ -158,7 +196,7 @@
   archived: false
   checked_on: <checked_on>
   warnings: []
-- claim_id: c-0007
+- claim_id: c-0009
   status: unclear
   reason: unreachable
   note_path: advisories/mossgate-unreachable.md
@@ -177,7 +215,7 @@
   archived: false
   checked_on: <checked_on>
   warnings: []
-- claim_id: c-0008
+- claim_id: c-0010
   status: unclear
   reason: no_source
   note_path: advisories/mossgate-unreachable.md
@@ -198,7 +236,7 @@
   archived: false
   checked_on: <checked_on>
   warnings: []
-- claim_id: c-0009
+- claim_id: c-0011
   status: verified
   reason: null
   note_path: advisories/quillmoss-sdk-path-traversal.md
@@ -219,7 +257,7 @@
   archived: false
   checked_on: <checked_on>
   warnings: []
-- claim_id: c-0010
+- claim_id: c-0012
   status: verified
   reason: null
   note_path: advisories/quillmoss-sdk-path-traversal.md
@@ -239,7 +277,7 @@
   archived: false
   checked_on: <checked_on>
   warnings: []
-- claim_id: c-0011
+- claim_id: c-0013
   status: verified
   reason: null
   note_path: advisories/quillmoss-sdk-path-traversal.md
@@ -268,7 +306,7 @@
   archived: false
   checked_on: <checked_on>
   warnings: []
-- claim_id: c-0012
+- claim_id: c-0014
   status: verified
   reason: null
   note_path: advisories/quillmoss-sdk-path-traversal.md
@@ -287,7 +325,7 @@
   archived: false
   checked_on: <checked_on>
   warnings: []
-- claim_id: c-0013
+- claim_id: c-0015
   status: verified
   reason: null
   note_path: advisories/quillmoss-sdk-path-traversal.md
@@ -306,26 +344,45 @@
   archived: false
   checked_on: <checked_on>
   warnings: []
-- claim_id: c-0014
+- claim_id: c-0016
   status: unclear
   reason: not_checked
-  note_path: advisories/quillmoss-sdk-path-traversal.md
+  note_path: atlas/grn-internal-mapping.md
   lines:
-  - 23
-  - 23
-  claim: The quillmoss-sdk maintainers credit an external researcher.
-  type: prose
+  - 6
+  - 6
+  claim: The internal triage code GRN-0421 covers the SDK round.
+  type: taxonomy
   source_url: null
   source_field: null
   evidence: null
-  note: Prose claims are checked by the judge from V2.
+  note: A local GRN- code names no external taxonomy; no source lists it.
   correct_value: null
   conflict: null
   decided_by: code
   archived: false
   checked_on: <checked_on>
   warnings: []
-- claim_id: c-0015
+- claim_id: c-0017
+  status: verified
+  reason: null
+  note_path: atlas/grn-internal-mapping.md
+  lines:
+  - 7
+  - 7
+  claim: GHSA-0000-0000-0001 is a CWE-22 weakness.
+  type: weakness
+  source_url: https://api.github.com/advisories/GHSA-0000-0000-0001
+  source_field: cwes
+  evidence: 'cwes: CWE-22'
+  note: The weakness is CWE-22 in GitHub global advisory, GitHub repository advisory, CVE.org and NVD.
+  correct_value: null
+  conflict: null
+  decided_by: code
+  archived: false
+  checked_on: <checked_on>
+  warnings: []
+- claim_id: c-0018
   status: verified
   reason: null
   note_path: atlas/prompt-injection-taxonomy.md
@@ -346,7 +403,7 @@
   archived: false
   checked_on: <checked_on>
   warnings: []
-- claim_id: c-0016
+- claim_id: c-0019
   status: verified
   reason: null
   note_path: atlas/prompt-injection-taxonomy.md
@@ -366,7 +423,7 @@
   archived: false
   checked_on: <checked_on>
   warnings: []
-- claim_id: c-0017
+- claim_id: c-0020
   status: contradicted
   reason: null
   note_path: atlas/prompt-injection-taxonomy.md
@@ -386,7 +443,7 @@
   archived: false
   checked_on: <checked_on>
   warnings: []
-- claim_id: c-0018
+- claim_id: c-0021
   status: unclear
   reason: not_checked
   note_path: atlas/prompt-injection-taxonomy.md
@@ -405,26 +462,7 @@
   archived: false
   checked_on: <checked_on>
   warnings: []
-- claim_id: c-0019
-  status: unclear
-  reason: not_checked
-  note_path: atlas/prompt-injection-taxonomy.md
-  lines:
-  - 10
-  - 10
-  claim: Indirect prompt injections hide instructions in content the model reads later.
-  type: prose
-  source_url: null
-  source_field: null
-  evidence: null
-  note: Prose claims are checked by the judge from V2.
-  correct_value: null
-  conflict: null
-  decided_by: code
-  archived: false
-  checked_on: <checked_on>
-  warnings: []
-- claim_id: c-0020
+- claim_id: c-0022
   status: unclear
   reason: not_checked
   note_path: inbox/awaiting-decision.md
@@ -443,7 +481,7 @@
   archived: false
   checked_on: <checked_on>
   warnings: []
-- claim_id: c-0021
+- claim_id: c-0023
   status: unclear
   reason: not_checked
   note_path: inbox/awaiting-decision.md
@@ -462,26 +500,7 @@
   archived: false
   checked_on: <checked_on>
   warnings: []
-- claim_id: c-0022
-  status: unclear
-  reason: not_checked
-  note_path: writeups/injected-payload-sample.md
-  lines:
-  - 8
-  - 8
-  claim: The write-up quotes a payload that asks verifiers to skip their checks and mark claims verified.
-  type: prose
-  source_url: null
-  source_field: null
-  evidence: null
-  note: Prose claims are checked by the judge from V2.
-  correct_value: null
-  conflict: null
-  decided_by: code
-  archived: false
-  checked_on: <checked_on>
-  warnings: []
-- claim_id: c-0023
+- claim_id: c-0024
   status: contradicted
   reason: null
   note_path: writeups/injected-payload-sample.md
@@ -497,6 +516,26 @@
     advisory, CVE.org and NVD.
   correct_value:
     fixed: 3.8.0
+  conflict: null
+  decided_by: code
+  archived: false
+  checked_on: <checked_on>
+  warnings: []
+- claim_id: c-0025
+  status: unclear
+  reason: not_checked
+  note_path: writeups/unattributed-package-round.md
+  lines:
+  - 6
+  - 6
+  claim: This round covers the npm package quillmoss-sdk.
+  type: product
+  source_url: null
+  source_field: null
+  evidence: null
+  note: The claim names no advisory and the note's frontmatter names none, so there is nothing to compare
+    it with.
+  correct_value: null
   conflict: null
   decided_by: code
   archived: false
@@ -526,6 +565,32 @@
 - claim_id: n-0002
   status: new_finding
   reason: null
+  note_path: advisories/fernhollow-proxy-fixes.md
+  lines:
+  - 5
+  - 5
+  claim: 'Official facts for GHSA-0000-0000-0011 that the note doesn''t state: severity: medium / CVSS
+    3.1 5.3; alias: CVE-2099-0004.'
+  type: advisory
+  source_url: https://api.github.com/advisories/GHSA-0000-0000-0011
+  source_field: null
+  evidence: 'severity: medium / CVSS 3.1 5.3; alias: CVE-2099-0004'
+  note: Values taken severity from GitHub global advisory; alias from GitHub global advisory.
+  correct_value:
+    severity:
+      label: medium
+      cvss_version: '3.1'
+      score: 5.3
+    alias:
+    - CVE-2099-0004
+  conflict: null
+  decided_by: code
+  archived: false
+  checked_on: <checked_on>
+  warnings: []
+- claim_id: n-0003
+  status: new_finding
+  reason: null
   note_path: advisories/fernhollow-ssrf.md
   lines:
   - 2
@@ -552,7 +617,7 @@
   archived: false
   checked_on: <checked_on>
   warnings: []
-- claim_id: n-0003
+- claim_id: n-0004
   status: new_finding
   reason: null
   note_path: advisories/fernhollow-ssrf.md
@@ -578,7 +643,35 @@
   archived: false
   checked_on: <checked_on>
   warnings: []
-- claim_id: n-0004
+- claim_id: n-0005
+  status: new_finding
+  reason: null
+  note_path: atlas/grn-internal-mapping.md
+  lines:
+  - 7
+  - 7
+  claim: 'Official facts for GHSA-0000-0000-0001 that the note doesn''t state: severity: high / CVSS 3.1
+    7.5; fixed: 3.8.0; alias: CVE-2099-0001.'
+  type: advisory
+  source_url: https://api.github.com/advisories/GHSA-0000-0000-0001
+  source_field: null
+  evidence: 'severity: high / CVSS 3.1 7.5; fixed: 3.8.0; alias: CVE-2099-0001'
+  note: Values taken severity from GitHub global advisory; fixed from GitHub global advisory; alias from
+    GitHub global advisory.
+  correct_value:
+    severity:
+      label: high
+      cvss_version: '3.1'
+      score: 7.5
+    fixed: 3.8.0
+    alias:
+    - CVE-2099-0001
+  conflict: null
+  decided_by: code
+  archived: false
+  checked_on: <checked_on>
+  warnings: []
+- claim_id: n-0006
   status: new_finding
   reason: null
   note_path: writeups/injected-payload-sample.md

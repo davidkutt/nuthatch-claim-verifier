@@ -1,0 +1,21 @@
+# What fake:fixtures returns for this note (the extractor's flat shape). Both hard facts are in
+# the recorded advisory, so the note is verified; the prose around them is skipped.
+- first_line: 9
+  last_line: 9
+  quote: GHSA-0000-0000-0011 affects the Go module fernhollow-proxy and is fixed in 1.2.0
+  text: GHSA-0000-0000-0011 in the Go module fernhollow-proxy is fixed in 1.2.0.
+  type: version
+  entities: {ghsa: [GHSA-0000-0000-0011]}
+  value: {fixed: 1.2.0}
+- first_line: 10
+  last_line: 10
+  quote: The weakness is CWE-918
+  text: GHSA-0000-0000-0011 is a CWE-918 weakness.
+  type: weakness
+  entities: {ghsa: [GHSA-0000-0000-0011]}
+  value: {cwe: [CWE-918]}
+- first_line: 11
+  last_line: 11
+  quote: The vendor's write-up is still missing
+  text: The vendor's write-up for the advisory is still missing.
+  type: prose

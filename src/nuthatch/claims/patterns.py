@@ -9,13 +9,15 @@ from __future__ import annotations
 import re
 from typing import Literal
 
-IdKind = Literal["cve", "ghsa", "atlas", "owasp", "cwe"]
+IdKind = Literal["cve", "ghsa", "atlas", "owasp", "cwe", "local"]
 
 CVE = re.compile(r"CVE-\d{4}-\d{4,}", re.IGNORECASE)
 GHSA = re.compile(r"GHSA(?:-[0-9cfghjmpqrvwx]{4}){3}", re.IGNORECASE)
 ATLAS = re.compile(r"AML\.(?:T\d{4}(?:\.\d{3})?|TA\d{4}|M\d{4}|CS\d{4})", re.IGNORECASE)
 OWASP = re.compile(r"[A-Z]{1,4}\d{1,2}:\d{4}", re.IGNORECASE)
 CWE = re.compile(r"CWE-\d{1,5}", re.IGNORECASE)
+LOCAL = re.compile(r"GRN-[A-Za-z0-9.-]+")
+# A note's own code (ADR 0003): no source lists it, so it is never checked.
 
 PATTERNS: dict[IdKind, re.Pattern[str]] = {
     "cve": CVE,
@@ -23,6 +25,7 @@ PATTERNS: dict[IdKind, re.Pattern[str]] = {
     "atlas": ATLAS,
     "owasp": OWASP,
     "cwe": CWE,
+    "local": LOCAL,
 }
 
 _BOUNDED: dict[IdKind, re.Pattern[str]] = {
@@ -38,7 +41,7 @@ GITHUB_ADVISORY_URL = re.compile(
 
 
 def canonical(kind: IdKind, value: str) -> str:
-    """The canonical spelling: CVE, CWE, AML and OWASP upper case; GHSA as ``GHSA-`` + lower."""
+    """The canonical spelling: CVE, CWE, AML, OWASP and ``GRN-`` upper case; GHSA as ``GHSA-``."""
     text = value.strip()
     if kind == "ghsa":
         return "GHSA" + text[4:].lower()

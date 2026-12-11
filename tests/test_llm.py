@@ -57,7 +57,7 @@ def test_bare_openrouter_takes_the_variable_then_the_default() -> None:
     )
     assert resolve_openrouter_id(bare, {"NUTHATCH_OPENROUTER_MODEL": ""}, "d/x") == (
         ModelSpec("openrouter", "d/x"),
-        "config/defaults.toml",
+        "defaults.toml",
     )
     explicit = ModelSpec("openrouter", "a/b")
     assert (

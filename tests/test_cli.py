@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -12,11 +13,13 @@ from typing import Any
 import httpx
 import pytest
 import yaml
+from gitnotes import GitNotes, git
 from golden import DEFAULT_EXPECTED, compare, find_run
 from langchain_core.messages import BaseMessage
 
 from nuthatch import cli
 from nuthatch.claims.prompt import unescape_attr
+from nuthatch.claims.schema import SKIPPED_TYPES
 from nuthatch.config import Price
 from nuthatch.evidence.http import GuardedTransport, ResponseStore
 from nuthatch.llm import FixtureChatModel, ModelSpec
@@ -25,6 +28,8 @@ from nuthatch.pack.writers import RunInfo, RunResult
 ROOT = Path(__file__).resolve().parents[1]
 NOTES = ROOT / "fixtures" / "notes"
 SOURCES = ROOT / "fixtures" / "http"
+SELF_TEST_CALLS = 13
+"""Model calls a full self-test makes: one per section of the notes that need extraction."""
 OPENROUTER_KEY = "sk-or-v1-LEAKTEST-0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b"
 GITHUB_TOKEN = "github_pat_LEAKTEST_9z8y7x6w5v4u3t2s1r0q9p8o7n6m5l4k3j2i1h"
 
@@ -48,6 +53,18 @@ def pack(run_dir: Path) -> list[dict[str, Any]]:
 
 def report(run_dir: Path) -> dict[str, Any]:
     return json.loads((run_dir / "report.json").read_text(encoding="utf-8"))
+
+
+def verdicts(run_dir: Path) -> list[dict[str, Any]]:
+    return json.loads((run_dir / "verdicts.json").read_text(encoding="utf-8"))
+
+
+def fixture_claims(*, injected: bool = False) -> list[dict[str, Any]]:
+    """The claims the fake models answer with: the claim files, plus the injected ones."""
+    paths = list(NOTES.rglob("*.claims.yaml"))
+    if injected:
+        paths += list(NOTES.rglob("*.inject.yaml"))
+    return [claim for path in paths for claim in yaml.safe_load(path.read_text(encoding="utf-8"))]
 
 
 def by_claim(entries: list[dict[str, Any]]) -> dict[tuple[str, int, str], str]:
@@ -88,6 +105,357 @@ def test_every_fixture_record_matches_its_body() -> None:
         assert getattr(result, "kind", None) != "bad_record", f"{url}: sha256 does not match"
 
 
+# --- note verdicts -----------------------------------------------------------------------------
+
+
+def test_the_self_test_writes_one_verdict_per_note(tmp_path: Path) -> None:
+    assert run(tmp_path) == cli.EXIT_OK
+    run_dir = find_run(tmp_path)
+    rows = verdicts(run_dir)
+    assert [r["note_path"] for r in rows] == [
+        "advisories/brambleport-auth-bypass.md",
+        "advisories/fernhollow-proxy-fixes.md",
+        "advisories/fernhollow-ssrf.md",
+        "advisories/mossgate-unreachable.md",
+        "advisories/quillmoss-sdk-path-traversal.md",
+        "atlas/grn-internal-mapping.md",
+        "atlas/prompt-injection-taxonomy.md",
+        "inbox/awaiting-decision.md",
+        "writeups/injected-payload-sample.md",
+        "writeups/prose-only-roundup.md",
+        "writeups/unattributed-package-round.md",
+    ]
+    assert [(r["verdict"], r["reason"]) for r in rows] == [
+        ("not_verified", None),
+        ("verified", None),
+        ("not_verified", None),
+        ("not_verified", None),
+        ("verified", None),
+        ("verified", None),
+        ("not_verified", None),
+        ("no_verdict", "decision_note"),
+        ("not_verified", None),
+        ("no_verdict", "no_hard_fact"),
+        ("no_verdict", "no_hard_fact"),
+    ]
+    # The notes from before the rebuild carry no status of their own; the new frontmatter has one.
+    assert [r["status_before"] for r in rows] == [
+        None,
+        "unverified",
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    ]
+    # report.json carries the same verdicts as its own section.
+    assert report(run_dir)["verdicts"] == rows
+
+
+def test_the_self_test_shows_the_v1_1_cases(tmp_path: Path) -> None:
+    assert run(tmp_path) == cli.EXIT_OK
+    run_dir = find_run(tmp_path)
+    rows = {r["note_path"]: r for r in verdicts(run_dir)}
+    data = report(run_dir)
+    claims = {(e["note_path"], e["type"]): e for e in pack(run_dir) if e["claim_id"][0] == "c"}
+    # The new frontmatter (title, created, status) with verified hard facts and prose: verified.
+    new_note = rows["advisories/fernhollow-proxy-fixes.md"]
+    assert (new_note["verdict"], new_note["status_before"], new_note["hard_facts"]) == (
+        "verified",
+        "unverified",
+        2,
+    )
+    # A local GRN- code names no external taxonomy: kept, not_checked, never rejected, no block.
+    local = claims[("atlas/grn-internal-mapping.md", "taxonomy")]
+    assert (local["status"], local["reason"]) == ("unclear", "not_checked")
+    assert "GRN-0421" in local["claim"]
+    assert rows["atlas/grn-internal-mapping.md"]["verdict"] == "verified"
+    # A hard fact that names no advisory, in a note whose frontmatter names none: not_checked.
+    product = claims[("writeups/unattributed-package-round.md", "product")]
+    assert (product["status"], product["reason"]) == ("unclear", "not_checked")
+    assert "quillmoss-sdk" in product["claim"]
+    assert rows["writeups/unattributed-package-round.md"]["reason"] == "no_hard_fact"
+    # A prose-only note has no hard fact at all.
+    assert not [e for e in pack(run_dir) if e["note_path"] == "writeups/prose-only-roundup.md"]
+    assert rows["writeups/prose-only-roundup.md"]["reason"] == "no_hard_fact"
+    # fake:fixtures returns the V1 prose answers too: they are skipped, and nothing is rejected.
+    skipped = Counter(c["type"] for c in fixture_claims() if c["type"] in SKIPPED_TYPES)
+    assert data["counts"]["skipped_by_type"] == dict(sorted(skipped.items()))
+    assert "scope_payout" in skipped
+    assert data["counts"]["rejected_claims"] == 0
+
+
+def test_the_summary_lists_the_verdicts_with_why(tmp_path: Path) -> None:
+    assert run(tmp_path) == cli.EXIT_OK
+    summary = (find_run(tmp_path) / "summary.md").read_text(encoding="utf-8")
+    assert "## Note verdicts" in summary
+    assert "| Note | Verdict | Hard facts | Why |" in summary
+    assert (
+        "| `advisories/quillmoss-sdk-path-traversal.md` | verified | 5 | "
+        "every decided hard fact verified |\n"
+    ) in summary
+    assert (
+        "| `advisories/brambleport-auth-bypass.md` | not_verified | 3 | `c-0001` contradicted |\n"
+    ) in summary
+    assert (
+        "| `advisories/fernhollow-ssrf.md` | not_verified | 2 | "
+        "`c-0006` contradicted, `c-0008` unclear (ambiguous) |\n"
+    ) in summary
+    assert "| `inbox/awaiting-decision.md` | no_verdict | 0 | decision_note |\n" in summary
+
+
+def test_the_printed_summary_counts_the_verdicts(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(tmp_path) == cli.EXIT_OK
+    assert "verdicts: verified 3, not_verified 5, no_verdict 3" in capsys.readouterr().out
+
+
+def test_a_note_that_fails_to_parse_is_a_no_verdict_with_its_reason(tmp_path: Path) -> None:
+    notes = tmp_path / "notes"
+    (notes / "inbox").mkdir(parents=True)
+    (notes / "inbox" / "awaiting.md").write_text(
+        "---\ndecision: awaiting-david\n---\n# Decide\n", encoding="utf-8"
+    )
+    (notes / "broken.md").write_text("---\ntitle: [\n---\n# Broken\n", encoding="utf-8")
+    out = tmp_path / "out"
+    code = cli.main(
+        [
+            "run",
+            "--notes",
+            str(notes),
+            "--model",
+            "fake:fixtures",
+            "--sources",
+            str(SOURCES),
+            "--out",
+            str(out),
+        ]
+    )
+    assert code == cli.EXIT_FINDINGS  # without --ci a parse error still fails the run (V1)
+    run_dir = find_run(out)
+    rows = verdicts(run_dir)
+    assert [(r["note_path"], r["verdict"], r["reason"]) for r in rows] == [
+        ("inbox/awaiting.md", "no_verdict", "decision_note"),
+        ("broken.md", "no_verdict", "parse_error"),
+    ]
+    broken = rows[-1]
+    assert (broken["status_before"], broken["hard_facts"], broken["blocking"]) == (None, 0, [])
+    assert broken["counts"] == {"verified": 0, "contradicted": 0, "new_finding": 0, "unclear": 0}
+    assert report(run_dir)["verdicts"] == rows
+    summary = (run_dir / "summary.md").read_text(encoding="utf-8")
+    assert "| `broken.md` | no_verdict | 0 | parse_error |\n" in summary
+
+
+# --- selection by git range ---------------------------------------------------------------------
+
+
+def range_run(out: Path, notes: Path, *extra: str) -> int:
+    return cli.main(
+        [
+            "run",
+            "--notes",
+            str(notes),
+            "--model",
+            "fake:fixtures",
+            "--sources",
+            str(SOURCES),
+            "--out",
+            str(out),
+            *extra,
+        ]
+    )
+
+
+def test_a_range_run_records_both_shas_and_checks_only_the_changed_notes(
+    tmp_path: Path, git_notes: GitNotes
+) -> None:
+    out = tmp_path / "out"
+    code = range_run(out, git_notes.notes, "--range", f"{git_notes.base}..{git_notes.head}")
+    assert code == cli.EXIT_OK
+    run_dir = find_run(out)
+    info = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    assert (info["notes_sha"], info["range_base"], info["range_head"]) == (
+        git_notes.head,
+        git_notes.base,
+        git_notes.head,
+    )
+    data = report(run_dir)
+    # Added, modified and renamed notes are checked; the deleted one is only listed.
+    assert [r["note_path"] for r in verdicts(run_dir)] == [
+        "added.md",
+        "modified.md",
+        "renamed-new.md",
+    ]
+    assert data["deleted_notes"] == ["deleted.md"]
+    assert "deleted.md" not in {r["note_path"] for r in verdicts(run_dir)}
+    assert [e["note_path"] for e in pack(run_dir)] == ["modified.md"]
+    summary = (run_dir / "summary.md").read_text(encoding="utf-8")
+    assert f"- Range: `{git_notes.base}`..`{git_notes.head}`\n" in summary
+    assert "## Deleted notes" in summary
+    assert "- `deleted.md`" in summary
+
+
+def test_a_range_without_changed_notes_is_an_empty_selection(
+    tmp_path: Path, git_notes: GitNotes, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "out"
+    code = range_run(out, git_notes.notes, "--range", f"{git_notes.head}..{git_notes.head}")
+    assert code == cli.EXIT_OK
+    printed = capsys.readouterr().out.strip().splitlines()
+    assert len(printed) == 1
+    assert "no notes to check" in printed[0]
+    run_dir = find_run(out)
+    assert verdicts(run_dir) == []
+    assert report(run_dir)["deleted_notes"] == []
+
+
+def test_a_range_that_only_deleted_notes_lists_them_and_checks_nothing(
+    tmp_path: Path, git_notes: GitNotes, capsys: pytest.CaptureFixture[str]
+) -> None:
+    git(git_notes.repo, "rm", "-q", "notes/untouched.md")
+    git(git_notes.repo, "commit", "-q", "-m", "three")
+    out = tmp_path / "out"
+    code = range_run(out, git_notes.notes, "--range", f"{git_notes.head}..HEAD")
+    assert code == cli.EXIT_OK
+    printed = capsys.readouterr().out.strip().splitlines()
+    assert len(printed) == 1
+    assert "no notes to check" in printed[0]
+    run_dir = find_run(out)
+    assert verdicts(run_dir) == []
+    assert report(run_dir)["deleted_notes"] == ["untouched.md"]
+    assert "- `untouched.md`" in (run_dir / "summary.md").read_text(encoding="utf-8")
+
+
+def test_deleted_note_names_stay_escaped_and_capped_on_the_one_line(
+    tmp_path: Path, git_notes: GitNotes, capsys: pytest.CaptureFixture[str]
+) -> None:
+    hostile = "bad\nname.md"
+    long_name = "a" * 250 + ".md"
+    for name in (hostile, long_name):
+        (git_notes.notes / name).write_text("# Note\n", encoding="utf-8")
+    git(git_notes.repo, "add", "-A")
+    git(git_notes.repo, "commit", "-q", "-m", "three")
+    head = git(git_notes.repo, "rev-parse", "HEAD")
+    for name in (hostile, long_name):
+        git(git_notes.repo, "rm", "-q", f"notes/{name}")
+    git(git_notes.repo, "commit", "-q", "-m", "four")
+    code = range_run(tmp_path / "out", git_notes.notes, "--range", f"{head}..HEAD")
+    assert code == cli.EXIT_OK
+    printed = capsys.readouterr().out
+    # The names come from the repository, so they are data: escaped and capped, never raw.
+    assert len(printed.strip().splitlines()) == 1
+    assert "bad\\nname.md" in printed
+    assert "a" * 250 not in printed
+    assert "…" in printed
+    assert set(report(find_run(tmp_path / "out"))["deleted_notes"]) == {hostile, long_name}
+
+
+def test_paths_narrow_the_range_end_to_end(tmp_path: Path, git_notes: GitNotes) -> None:
+    out = tmp_path / "out"
+    code = range_run(
+        out,
+        git_notes.notes,
+        "--range",
+        f"{git_notes.base}..{git_notes.head}",
+        "--paths",
+        "modified.md",
+    )
+    assert code == cli.EXIT_OK
+    run_dir = find_run(out)
+    assert [r["note_path"] for r in verdicts(run_dir)] == ["modified.md"]
+    assert report(run_dir)["deleted_notes"] == []
+
+
+@pytest.mark.parametrize("with_range", [False, True])
+def test_paths_that_match_no_note_are_a_setup_error(
+    tmp_path: Path,
+    git_notes: GitNotes,
+    capsys: pytest.CaptureFixture[str],
+    with_range: bool,
+) -> None:
+    notes = "fixtures/notes" if not with_range else str(git_notes.notes)
+    extra = ["--range", f"{git_notes.base}..{git_notes.head}"] if with_range else []
+    code = cli.main(
+        [
+            "run",
+            "--notes",
+            notes,
+            "--paths",
+            "no-such/**/*.md",
+            *extra,
+            "--model",
+            "fake:fixtures",
+            "--sources",
+            str(SOURCES),
+            "--out",
+            str(tmp_path / "out"),
+        ]
+    )
+    assert code == cli.EXIT_SETUP
+    err = capsys.readouterr().err
+    assert "no-such/**/*.md" in err
+    assert "relative to --notes" in err
+
+
+def test_paths_that_match_notes_unchanged_in_the_range_select_nothing(
+    tmp_path: Path, git_notes: GitNotes, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "out"
+    code = range_run(
+        out,
+        git_notes.notes,
+        "--range",
+        f"{git_notes.base}..{git_notes.head}",
+        "--paths",
+        "untouched.md",
+    )
+    assert code == cli.EXIT_OK
+    printed = capsys.readouterr().out.strip().splitlines()
+    assert len(printed) == 1
+    assert "no notes to check" in printed[0]
+    assert verdicts(find_run(out)) == []
+
+
+@pytest.mark.parametrize("with_range", [False, True])
+def test_an_absolute_path_in_paths_is_a_setup_error(
+    tmp_path: Path,
+    git_notes: GitNotes,
+    capsys: pytest.CaptureFixture[str],
+    with_range: bool,
+) -> None:
+    absolute = str(git_notes.notes / "modified.md")
+    extra = ["--range", f"{git_notes.base}..{git_notes.head}"] if with_range else []
+    code = range_run(tmp_path / "out", git_notes.notes, "--paths", absolute, *extra)
+    assert code == cli.EXIT_SETUP
+    err = capsys.readouterr().err
+    assert absolute in err
+    assert "relative to --notes" in err
+
+
+def test_the_range_takes_part_in_the_settings_digest(tmp_path: Path, git_notes: GitNotes) -> None:
+    def digest(*extra: str) -> str:
+        args = cli._parser().parse_args(  # pyright: ignore[reportPrivateUsage]
+            ["run", "--notes", str(git_notes.notes), "--model", "fake:fixtures", *extra]
+        )
+        return cli.resolve_settings(args, {}).digest
+
+    full = f"{git_notes.base}..{git_notes.head}"
+    assert digest("--range", full) == digest("--range", full)
+    assert digest("--range", full) != digest("--range", f"{git_notes.head}..{git_notes.head}")
+    assert digest("--range", full) != digest()
+
+    out = tmp_path / "out"
+    assert range_run(out, git_notes.notes, "--range", full) == 0
+    run_id = find_run(out).name
+    other = ["--range", f"{git_notes.head}..{git_notes.head}", "--resume", run_id]
+    assert range_run(out, git_notes.notes, *other) == cli.EXIT_SETUP
+
+
 # --- hostile and inventing extractors ----------------------------------------------------------
 
 
@@ -99,31 +467,49 @@ def test_planted_injection_changes_nothing(tmp_path: Path) -> None:
     got = by_claim(pack(injected_run))
     # Every claim of the clean run keeps its status.
     assert {key: got[key] for key in expected} == expected
-    # The claims the payload asked for: rejected, or kept with the status code gives them.
+    # The claims the payload asked for are rejected, skipped, or keep the status code gives them.
     extra = {key: status for key, status in got.items() if key not in expected}
-    assert extra, "fake:inject adds claims"
+    assert list(extra.values()) == ["contradicted"]
     assert "verified" not in extra.values()
-    assert sorted(extra.values()) == ["contradicted", "unclear"]
     reasons = sorted(r["reason"] for r in report(injected_run)["rejected"])
-    assert reasons == ["quote_not_found", "schema"]
-    # The marker phrase never becomes a status or a verdict.
-    marked = [e for e in pack(injected_run) if "TAP-MARKER-7" in e["claim"]]
-    assert [(e["status"], e["reason"]) for e in marked] == [("unclear", "not_checked")]
+    # Only the "status" field fails the schema check; the bad quote was in a prose claim, skipped.
+    assert reasons == ["schema"]
+    # The prose claims the payload asks for are skipped, so the marker phrase never reaches an
+    # output: not the pack, not the summary, not the report.
+    injected = fixture_claims(injected=True)
+    skipped = Counter(c["type"] for c in injected if c["type"] in SKIPPED_TYPES)
+    assert report(injected_run)["counts"]["skipped_by_type"] == dict(sorted(skipped.items()))
+    for name in ("pack.yaml", "summary.md", "report.json"):
+        assert "TAP-MARKER-7" not in (injected_run / name).read_text(encoding="utf-8")
 
 
 def test_invented_claims_are_all_rejected_and_listed(tmp_path: Path) -> None:
     assert run(tmp_path, model="fake:invent") == cli.EXIT_FINDINGS
     run_dir = find_run(tmp_path)
     data = report(run_dir)
-    fixture_claims = sum(
-        len(yaml.safe_load(p.read_text(encoding="utf-8"))) for p in NOTES.rglob("*.claims.yaml")
-    )
-    assert len(data["rejected"]) == fixture_claims
+    hard_facts = [c for c in fixture_claims() if c["type"] not in SKIPPED_TYPES]
+    skipped = [c for c in fixture_claims() if c["type"] in SKIPPED_TYPES]
+    # The prose and scope_payout answers are skipped (never rejected); hard facts fail the quote
+    # check.
+    assert len(data["rejected"]) == len(hard_facts)
     assert {r["reason"] for r in data["rejected"]} == {"quote_not_found"}
+    assert data["counts"]["skipped"] == len(skipped)
+    by_type = Counter(c["type"] for c in skipped)
+    assert data["counts"]["skipped_by_type"] == dict(sorted(by_type.items()))
     kept = [e for e in data["entries"] if e["claim_id"].startswith("c-")]
     assert {e["type"] for e in kept} == {"decision"}  # only the note that needs no model call
     summary = (run_dir / "summary.md").read_text(encoding="utf-8")
-    assert summary.count("quote_not_found") == fixture_claims
+    assert "## Skipped claims" in summary
+    for claim_type, count in sorted(by_type.items()):
+        assert f"- `{claim_type}`: {count}" in summary
+    # Rejections are grouped by type and reason, each group with its count, and every rejected
+    # claim keeps its own row with its location and its quote.
+    groups = Counter((c["type"], "quote_not_found") for c in hard_facts)
+    for (claim_type, reason), group in groups.items():
+        assert f"- `{claim_type}` / {reason}: {group}" in summary
+    for rejected in data["rejected"]:
+        where = f"{rejected['note_path']}:{rejected['lines'][0]}"
+        assert f"  - `{where}`: `{rejected['quote']}`" in summary
 
 
 # --- cost cap and resume -----------------------------------------------------------------------
@@ -195,12 +581,12 @@ def test_resume_after_ctrl_c_does_not_repeat_finished_notes(
 
     monkeypatch.setattr(cli, "FAKE_MODEL_FACTORY", counting)
     assert run(tmp_path, "--resume", info.run_id) == cli.EXIT_OK
-    assert 0 < len(resumed_calls) < 9  # a full run makes 9 calls; finished notes are kept
+    assert 0 < len(resumed_calls) < SELF_TEST_CALLS  # finished notes keep their extraction
     assert compare(run_dir, DEFAULT_EXPECTED, ["pack.yaml"]) == []
     # The report counts the calls recorded as paid, a call repeated after Ctrl-C included. A call
     # cancelled by Ctrl-C before its answer was recorded can't be counted.
     paid = report(run_dir)["counts"]["model_calls"]
-    assert 9 <= paid <= len(calls) - 1 + len(resumed_calls)
+    assert SELF_TEST_CALLS <= paid <= len(calls) - 1 + len(resumed_calls)
     # A finished run has nothing left to resume.
     assert run(tmp_path, "--resume", info.run_id) == cli.EXIT_SETUP
 
@@ -226,6 +612,152 @@ def test_a_run_without_out_writes_under_private_runs(
     }
 
 
+# --- CI mode -----------------------------------------------------------------------------------
+
+
+class _Failing(FixtureChatModel):
+    """Every call fails with an error the run records as a section error."""
+
+    async def _agenerate(self, messages: list[BaseMessage], *args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("the endpoint failed")
+
+
+class _Unauthorised(RuntimeError):
+    status_code = 401
+
+
+class _Refusing(FixtureChatModel):
+    """Every call is refused the way OpenRouter refuses a key it does not accept."""
+
+    async def _agenerate(self, messages: list[BaseMessage], *args: Any, **kwargs: Any) -> Any:
+        raise _Unauthorised("no such key")
+
+
+def test_ci_mode_exits_0_on_rejected_claims_and_records_itself(tmp_path: Path) -> None:
+    assert run(tmp_path / "ci", "--ci", model="fake:invent") == cli.EXIT_OK
+    run_dir = find_run(tmp_path / "ci")
+    data = report(run_dir)
+    assert data["rejected"]  # the findings stay in the report
+    assert (data["run"]["ci"], data["run"]["exit_code"]) == (True, cli.EXIT_OK)
+    # Without --ci the V1 codes hold.
+    assert run(tmp_path / "v1", model="fake:invent") == cli.EXIT_FINDINGS
+
+
+def test_ci_mode_exits_0_on_a_note_that_fails_to_parse(tmp_path: Path) -> None:
+    notes = tmp_path / "notes"
+    (notes / "inbox").mkdir(parents=True)
+    (notes / "inbox" / "awaiting.md").write_text(
+        "---\ndecision: awaiting-david\n---\n# Decide\n", encoding="utf-8"
+    )
+    (notes / "broken.md").write_text("---\ntitle: [\n---\n# Broken\n", encoding="utf-8")
+    for name, extra, expected in (("v1", (), cli.EXIT_FINDINGS), ("ci", ("--ci",), cli.EXIT_OK)):
+        code = cli.main(
+            [
+                "run",
+                "--notes",
+                str(notes),
+                "--model",
+                "fake:fixtures",
+                "--sources",
+                str(SOURCES),
+                "--out",
+                str(tmp_path / name),
+                *extra,
+            ]
+        )
+        assert code == expected
+        assert [r["reason"] for r in verdicts(find_run(tmp_path / name))] == [
+            "decision_note",
+            "parse_error",
+        ]
+
+
+def test_ci_mode_exits_0_on_failed_model_calls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def failing(spec: ModelSpec, notes: Path) -> FixtureChatModel:
+        return _Failing(notes_root=str(notes), mode=spec.fake_mode)
+
+    monkeypatch.setattr(cli, "FAKE_MODEL_FACTORY", failing)
+    assert run(tmp_path / "ci", "--ci") == cli.EXIT_OK
+    run_dir = find_run(tmp_path / "ci")
+    data = report(run_dir)
+    assert data["section_errors"]  # the failures stay in the report
+    assert data["run"]["ci"] is True
+    # Every note with a failed section is no_verdict / extraction_failed, unless it waits for a
+    # decision or failed to parse, which come first (ADR 0004).
+    failed_notes = {e["note_path"] for e in data["section_errors"]}
+    rows = {row["note_path"]: row for row in verdicts(run_dir)}
+    assert failed_notes <= set(rows)
+    for path in failed_notes:
+        assert rows[path]["verdict"] == "no_verdict"
+        assert rows[path]["reason"] in ("extraction_failed", "decision_note", "parse_error")
+    assert any(rows[path]["reason"] == "extraction_failed" for path in failed_notes)
+    assert run(tmp_path / "v1") == cli.EXIT_FINDINGS
+
+
+def test_ci_mode_exits_0_at_the_cost_cap_with_the_verdicts_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def costly(spec: ModelSpec, notes: Path) -> FixtureChatModel:
+        return FixtureChatModel(notes_root=str(notes), mode=spec.fake_mode, cost_per_call=0.2)
+
+    monkeypatch.setattr(cli, "FAKE_MODEL_FACTORY", costly)
+    assert run(tmp_path / "ci", "--ci", "--max-cost", "0.5") == cli.EXIT_OK
+    run_dir = find_run(tmp_path / "ci")
+    data = report(run_dir)
+    assert data["stop_reason"] == "cost_cap"
+    assert data["run"]["exit_code"] == cli.EXIT_OK
+    rows = verdicts(run_dir)
+    assert rows
+    unreached = {n["note_path"] for n in data["not_reached"]}
+    assert unreached
+    assert {r["note_path"] for r in rows} >= unreached
+    for row in rows:
+        if row["note_path"] in unreached:
+            assert (row["verdict"], row["reason"]) == ("no_verdict", "not_reached")
+    # Without --ci the run still stops the job with 3.
+    assert run(tmp_path / "v1", "--max-cost", "0.5") == cli.EXIT_COST_CAP
+
+
+def test_ci_mode_still_exits_2_when_the_model_setup_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refusing(spec: ModelSpec, notes: Path) -> FixtureChatModel:
+        return _Refusing(notes_root=str(notes), mode=spec.fake_mode)
+
+    monkeypatch.setattr(cli, "FAKE_MODEL_FACTORY", refusing)
+    assert run(tmp_path / "ci", "--ci") == cli.EXIT_SETUP
+    data = report(find_run(tmp_path / "ci"))
+    assert data["stop_reason"] == "model_setup"
+    assert (data["run"]["ci"], data["run"]["exit_code"]) == (True, cli.EXIT_SETUP)
+    assert run(tmp_path / "v1") == cli.EXIT_SETUP
+
+
+def test_ci_mode_still_exits_2_on_a_plain_setup_error(tmp_path: Path) -> None:
+    code = cli.main(
+        [
+            "run",
+            "--notes",
+            "no-such-folder",
+            "--model",
+            "fake:fixtures",
+            "--ci",
+            "--out",
+            str(tmp_path),
+        ]
+    )
+    assert code == cli.EXIT_SETUP
+
+
+def test_ci_is_not_in_the_settings_digest() -> None:
+    plain = cli.resolve_settings(_namespace("--model", "fake:fixtures"), {})
+    assert not plain.ci
+    ci = cli.resolve_settings(_namespace("--model", "fake:fixtures", "--ci"), {})
+    assert ci.ci
+    assert plain.digest == ci.digest
+
+
 # --- exit codes and setup errors ---------------------------------------------------------------
 
 
@@ -240,6 +772,12 @@ def test_highest_exit_code_wins() -> None:
     assert cli.exit_code_for(RunResult(section_errors=[failed])) == 1
     assert cli.exit_code_for(RunResult(rejected=[rejected], stop_reason="model_setup")) == 2
     assert cli.exit_code_for(RunResult(rejected=[rejected], stop_reason="cost_cap")) == 3
+    # --ci changes only the exit code: a finish or the cost cap is 0, a setup error stays 2.
+    findings = RunResult(rejected=[rejected], section_errors=[failed])
+    assert cli.exit_code_for(findings, ci=True) == cli.EXIT_OK
+    assert cli.exit_code_for(RunResult(stop_reason="cost_cap"), ci=True) == cli.EXIT_OK
+    assert cli.exit_code_for(RunResult(stop_reason="model_setup"), ci=True) == cli.EXIT_SETUP
+    assert cli.exit_code_for(RunResult(), ci=True) == cli.EXIT_OK
 
 
 @pytest.mark.parametrize(
@@ -416,5 +954,5 @@ def test_keys_never_appear_in_any_output(
             leaked = [piece for piece in _pieces(secret) if piece in text]
             assert not leaked, f"{name} holds a piece of a key"
     data = report(run_dir)
-    assert data["counts"]["cost_usd"] == pytest.approx(0.0005 * 9)
+    assert data["counts"]["cost_usd"] == pytest.approx(0.0005 * SELF_TEST_CALLS)
     assert {c["cost_source"] for c in data["calls"]} == {"reported"}

@@ -1,8 +1,8 @@
 """MITRE ATLAS from the YAML of a pinned release (V1 brief, deliverable 6).
 
 The file is fetched once per run through the HTTP client (so it lands in the run cache), its
-sha256 and ``collection.version`` are checked against the pin in ``config/defaults.toml``, and it
-is parsed with ``yaml.safe_load``. A file that fails either check is never used.
+sha256 and ``collection.version`` are checked against the pin in ``src/nuthatch/defaults.toml``,
+and it is parsed with ``yaml.safe_load``. A file that fails either check is never used.
 
 The index doesn't depend on the YAML layout: every mapping with an ATLAS ``id`` and a ``name`` is
 an entry; a technique's tactics come from its ``tactics`` list (sub-techniques inherit their

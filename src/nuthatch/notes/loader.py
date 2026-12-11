@@ -16,7 +16,7 @@ import os
 import re
 import shutil
 import subprocess
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from pathlib import Path, PurePosixPath
 from typing import cast
 
@@ -24,7 +24,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 LIST_KEYS = ("sources", "cve", "ghsa", "extends", "supersedes")
-SCALAR_KEYS = ("id", "decision", "review")
+SCALAR_KEYS = ("id", "title", "created", "status", "decision", "review")
 DECISION_AWAITING = "awaiting-david"
 
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
@@ -39,6 +39,11 @@ class _Strict(BaseModel):
 
 class Frontmatter(_Strict):
     id: str | None = None
+    title: str | None = None
+    created: str | None = None
+    """The note's creation date as an ISO string (a YAML date is normalised on load)."""
+    status: str | None = None
+    """The note's own verification status, as written (``unverified``, ``verified``, ...)."""
     sources: tuple[str, ...] = ()
     cve: tuple[str, ...] = ()
     ghsa: tuple[str, ...] = ()
@@ -249,12 +254,21 @@ def _is_hidden(rel: PurePosixPath) -> bool:
     return any(part.startswith(".") for part in rel.parts)
 
 
-def iter_note_files(root: Path, patterns: Sequence[str] = ()) -> Iterator[tuple[str, Path]]:
+def matches_patterns(rel: str, patterns: Sequence[str]) -> bool:
+    """Whether a note path relative to the notes root matches any glob (``**`` spans folders)."""
+    return not patterns or any(PurePosixPath(rel).full_match(pattern) for pattern in patterns)
+
+
+def iter_note_files(
+    root: Path, patterns: Sequence[str] = (), allowlist: Collection[str] | None = None
+) -> Iterator[tuple[str, Path]]:
     """``(relative posix path, file)`` for every ``*.md`` under ``root``, sorted by path.
 
     Hidden folders and files are skipped, symbolic links to folders are not followed, and a linked
     file that points outside ``root`` is skipped. ``patterns`` are globs relative to ``root``
-    (``**`` matches any number of folders); without patterns every note is selected.
+    (``**`` matches any number of folders); without patterns every note is selected. An
+    ``allowlist`` of exact relative paths (``--range``) selects only those notes; an empty one
+    selects nothing.
     """
     resolved_root = root.resolve()
     found: list[tuple[str, Path]] = []
@@ -267,18 +281,22 @@ def iter_note_files(root: Path, patterns: Sequence[str] = ()) -> Iterator[tuple[
             rel = PurePosixPath(path.relative_to(root).as_posix())
             if _is_hidden(rel):
                 continue
+            if allowlist is not None and rel.as_posix() not in allowlist:
+                continue
             if path.is_symlink() and not path.resolve().is_relative_to(resolved_root):
                 continue
-            if patterns and not any(rel.full_match(pattern) for pattern in patterns):
+            if not matches_patterns(rel.as_posix(), patterns):
                 continue
             found.append((rel.as_posix(), path))
     yield from sorted(found)
 
 
-def load_notes(root: Path, patterns: Sequence[str] = ()) -> LoadResult:
+def load_notes(
+    root: Path, patterns: Sequence[str] = (), allowlist: Collection[str] | None = None
+) -> LoadResult:
     notes: list[Note] = []
     errors: list[NoteParseError] = []
-    for rel, path in iter_note_files(root, patterns):
+    for rel, path in iter_note_files(root, patterns, allowlist):
         try:
             raw = path.read_bytes().decode("utf-8")
         except UnicodeDecodeError as exc:

@@ -1,8 +1,18 @@
 """Command line: ``nuthatch run`` (V1 brief, deliverables 10 and 12).
 
-``nuthatch run --notes <dir> [--paths <glob>...] --model <m> [--sources <dir>] [--online]
-[--out <dir>] [--max-cost <usd>] [--resume <run_id>]``
+``nuthatch run --notes <dir> [--paths <glob>...] [--range BASE..HEAD] --model <m>
+[--sources <dir>] [--online] [--ci] [--out <dir>] [--max-cost <usd>] [--resume <run_id>]``
 
+- ``--paths`` are globs relative to ``--notes``. Globs that match no note in the checkout and an
+  absolute path are setup errors, with or without ``--range`` (a live run once matched nothing and
+  nobody noticed; ADR 0004). With ``--range`` they narrow the range, and globs that match notes but
+  nothing changed select nothing.
+- ``--range`` checks the notes added, modified or renamed between two commits of the local checkout
+  (read-only git, no checkout switch, no fetch) and lists the deleted ones in the report. The notes
+  are read from the working tree, so the checkout must be on ``<head>`` with no uncommitted changes
+  to a selected note (an ``assume-unchanged`` or ``skip-worktree`` index flag counts as one, since
+  git then hides the change); otherwise it is a setup error. An empty range is a normal empty
+  selection.
 - ``--model`` is required. ``fake:fixtures``, ``fake:invent`` and ``fake:inject`` never touch the
   network; ``openrouter`` and ``openrouter:<id>`` are live models.
 - ``--online`` lets the HTTP client reach the network; without it evidence comes only from
@@ -13,11 +23,15 @@
   never appear in output (cowbird ADR 0007).
 - ``--out`` is the parent of run folders (default ``private/runs/``).
 - ``--resume <run_id>`` continues a stopped run; it needs the original flags (the settings digest
-  is checked), so live switches stay visible on the command line.
+  is checked), so live switches stay visible on the command line. ``--ci`` is not one of them: it
+  changes only the exit code.
+- ``--ci`` runs in the research workflow: 0 when the run finished or stopped at the cost cap (the
+  findings and the verdicts stay in the outputs), 2 on a setup error, which would block the job
+  anyway. Rejected claims, parse errors and failed model calls never fail the job.
 
 Exit codes: 0 finished; 1 finished with rejected claims, parse errors or failed model calls;
 2 setup error; 3 stopped by the cost cap (partial pack written); 130 interrupted by Ctrl-C
-(resumable). When several apply, the highest wins.
+(resumable). When several apply, the highest wins. With ``--ci`` only 2 applies (and 130).
 """
 
 from __future__ import annotations
@@ -33,7 +47,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import httpx
 from langchain_core.language_models import BaseChatModel
@@ -44,6 +58,7 @@ from nuthatch.cost import CostMeter, read_ledger
 from nuthatch.envfile import EnvFileError, EnvFileResult, load_env_file
 from nuthatch.evidence.atlas import AtlasSource
 from nuthatch.evidence.http import HttpClient
+from nuthatch.excerpt import escape_excerpt
 from nuthatch.graph.run import LEDGER_FILE, RunDeps, run_graph
 from nuthatch.llm import (
     OPENROUTER_KEY_ENV,
@@ -59,9 +74,11 @@ from nuthatch.llm import (
     resolve_openrouter_id,
 )
 from nuthatch.netguard import block_network
-from nuthatch.notes.loader import notes_sha
+from nuthatch.notes.loader import iter_note_files, notes_sha
+from nuthatch.notes.range import RangeError, select_by_range
 from nuthatch.pack.writers import RunInfo, RunResult, counts, write_outputs, write_run_record
 from nuthatch.verdict.entry import STATUSES
+from nuthatch.verdict.notes import VERDICTS
 
 EXIT_OK = 0
 EXIT_FINDINGS = 1
@@ -69,6 +86,7 @@ EXIT_SETUP = 2
 EXIT_COST_CAP = 3
 EXIT_INTERRUPTED = 130
 
+PATHS_HINT = "--paths are globs relative to --notes; quote them in the shell"
 ENV_FILE = Path(".env")
 """Read from the working directory, and only when a live switch is set (spec)."""
 DEFAULT_OUT = Path("private") / "runs"
@@ -112,12 +130,23 @@ def _parser() -> argparse.ArgumentParser:
         help="notes to check, as globs relative to --notes (quote them); default: all",
     )
     run.add_argument(
+        "--range",
+        dest="range_spec",
+        metavar="BASE..HEAD",
+        help="notes changed between two commits of the checkout; --paths narrows the range",
+    )
+    run.add_argument(
         "--model",
         required=True,
         help="fake:fixtures, fake:invent, fake:inject, openrouter or openrouter:<model id>",
     )
     run.add_argument("--sources", type=Path, help="recorded responses or an earlier run's cache/")
     run.add_argument("--online", action="store_true", help="allow network fetches (live)")
+    run.add_argument(
+        "--ci",
+        action="store_true",
+        help="exit 2 only on a setup error; findings and the cost cap exit 0 (research workflow)",
+    )
     run.add_argument("--out", type=Path, default=DEFAULT_OUT, help="parent of run folders")
     run.add_argument("--max-cost", type=float, default=0.50, help="cost cap in USD (0.50)")
     run.add_argument("--resume", metavar="RUN_ID", help="continue a stopped run")
@@ -151,18 +180,39 @@ class Settings:
     max_cost: float
     resume: str | None
     config: Config
+    ci: bool = False
+    """``--ci``: only a setup error fails. Not in the digest, so it changes nothing else."""
+    range_base: str | None = None
+    range_head: str | None = None
+    selection: tuple[str, ...] | None = None
+    """Exact note paths from ``--range``, or ``None`` to read every note matching ``--paths``."""
+    deleted: tuple[str, ...] = ()
+    """Notes deleted in the range: listed in the report, never checked."""
 
     @property
     def digest(self) -> str:
         data = {
             "notes": str(self.notes.resolve()),
             "paths": sorted(self.patterns),
+            "range": [self.range_base, self.range_head] if self.range_base else None,
             "model": str(self.spec),
             "sources": str(self.sources.resolve()) if self.sources else None,
             "online": self.online,
             "config": config_digest(self.config),
         }
         return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def _check_paths(notes: Path, patterns: Sequence[str]) -> None:
+    """Refuse an absolute ``--paths`` entry and globs that match no note in the checkout."""
+    for pattern in patterns:
+        if PurePosixPath(pattern).is_absolute():
+            msg = f"--paths {pattern!r} is an absolute path; {PATHS_HINT}"
+            raise SetupError(msg)
+    if patterns and next(iter(iter_note_files(notes, patterns)), None) is None:
+        named = ", ".join(repr(pattern) for pattern in patterns)
+        msg = f"--paths {named} matches no note under {notes}; {PATHS_HINT}"
+        raise SetupError(msg)
 
 
 def resolve_settings(args: argparse.Namespace, environ: MutableMapping[str, str]) -> Settings:
@@ -172,6 +222,19 @@ def resolve_settings(args: argparse.Namespace, environ: MutableMapping[str, str]
     if not args.notes.is_dir():
         msg = f"--notes {args.notes} is not a folder"
         raise SetupError(msg)
+    patterns = list(args.paths)
+    _check_paths(args.notes, patterns)
+    selection: tuple[str, ...] | None = None
+    range_base: str | None = None
+    range_head: str | None = None
+    deleted: tuple[str, ...] = ()
+    if args.range_spec is not None:
+        try:
+            selected = select_by_range(args.notes, args.range_spec, patterns)
+        except RangeError as exc:
+            raise SetupError(str(exc)) from None
+        range_base, range_head = selected.base, selected.head
+        selection, deleted = selected.changed, selected.deleted
     if args.sources is not None and not args.sources.is_dir():
         msg = f"--sources {args.sources} is not a folder"
         raise SetupError(msg)
@@ -194,7 +257,7 @@ def resolve_settings(args: argparse.Namespace, environ: MutableMapping[str, str]
         _warn(f"model {spec.model_id} (from {origin})")
     return Settings(
         notes=args.notes,
-        patterns=list(args.paths),
+        patterns=patterns,
         spec=spec,
         model_origin=origin,
         sources=args.sources,
@@ -203,6 +266,11 @@ def resolve_settings(args: argparse.Namespace, environ: MutableMapping[str, str]
         max_cost=float(args.max_cost),
         resume=args.resume,
         config=config,
+        ci=bool(args.ci),
+        range_base=range_base,
+        range_head=range_head,
+        selection=selection,
+        deleted=deleted,
     )
 
 
@@ -215,7 +283,7 @@ def _model(settings: Settings, environ: Mapping[str, str]) -> tuple[BaseChatMode
     price = model_config.prices.get(settings.spec.model_id)
     if price is None:
         msg = (
-            f"no list price for {settings.spec.model_id} in config/defaults.toml "
+            f"no list price for {settings.spec.model_id} in src/nuthatch/defaults.toml "
             "([model.prices]); the cost cap needs it before the first call"
         )
         raise SetupError(msg)
@@ -265,13 +333,16 @@ def _check_resume(run_dir: Path, settings: Settings) -> RunInfo:
     if info.settings_digest != settings.digest:
         msg = (
             f"run {info.run_id} was started with other settings; resume it with the same --notes, "
-            "--paths, --model, --sources and --online"
+            "--paths, --range, --model, --sources and --online"
         )
         raise SetupError(msg)
     return info
 
 
-def exit_code_for(result: RunResult) -> int:
+def exit_code_for(result: RunResult, *, ci: bool = False) -> int:
+    """The run's exit code. With ``--ci`` only a setup error fails, so a job never blocks."""
+    if ci:
+        return EXIT_SETUP if result.stop_reason == "model_setup" else EXIT_OK
     codes = [EXIT_OK]
     if result.rejected or result.parse_errors or result.section_errors:
         codes.append(EXIT_FINDINGS)
@@ -285,8 +356,10 @@ def exit_code_for(result: RunResult) -> int:
 def _print_summary(info: RunInfo, result: RunResult, run_dir: Path) -> None:
     numbers = counts(result)
     statuses = Counter(e.status for e in result.entries)
+    verdicts = Counter(verdict.verdict for verdict in result.verdicts)
     print(f"run {info.run_id}: {info.model}, {result.notes} notes, {numbers['claims']} claims")
     print("  " + ", ".join(f"{status} {statuses.get(status, 0)}" for status in STATUSES))
+    print("  verdicts: " + ", ".join(f"{v} {verdicts.get(v, 0)}" for v in VERDICTS))
     print(
         f"  rejected {numbers['rejected_claims']}, parse errors {numbers['parse_errors']}, "
         f"failed model calls {numbers['section_errors']}, cost {result.cost_usd:.4f} USD"
@@ -333,9 +406,12 @@ def _run(args: argparse.Namespace) -> int:
         notes_dir=str(settings.notes),
         notes_sha=notes_sha(settings.notes),
         selection=settings.patterns,
+        range_base=settings.range_base,
+        range_head=settings.range_head,
         model=str(settings.spec),
         model_origin=settings.model_origin,
         online=settings.online,
+        ci=settings.ci,
         sources=str(settings.sources) if settings.sources else None,
         max_cost_usd=settings.max_cost,
         settings_digest=settings.digest,
@@ -357,6 +433,8 @@ def _run(args: argparse.Namespace) -> int:
         deps = RunDeps(
             notes_dir=settings.notes,
             patterns=settings.patterns,
+            allowlist=settings.selection,
+            deleted=settings.deleted,
             model=model,
             model_name=str(settings.spec),
             http=http,
@@ -388,7 +466,23 @@ def _run(args: argparse.Namespace) -> int:
     if already_finished or result is None:
         _warn(f"run {run_id} has already finished; nothing to resume")
         return EXIT_SETUP
-    code = exit_code_for(result)
+    if settings.range_base and settings.range_head and not settings.selection:
+        info.state = "finished"
+        info.exit_code = EXIT_OK
+        info.finished_at = utc_now().strftime("%Y-%m-%dT%H:%M:%SZ")
+        info.duration_s = round(time.perf_counter() - started, 3)
+        write_outputs(run_dir, info, result)
+        print(
+            f"run {run_id}: no notes to check in {settings.range_base[:12]}.."
+            f"{settings.range_head[:12]}"
+            + (
+                "; deleted: " + ", ".join(escape_excerpt(path, 200) for path in settings.deleted)
+                if settings.deleted
+                else "; nothing changed"
+            )
+        )
+        return EXIT_OK
+    code = exit_code_for(result, ci=settings.ci)
     info.state = result.stop_reason or "finished"
     info.exit_code = code
     info.finished_at = utc_now().strftime("%Y-%m-%dT%H:%M:%SZ")

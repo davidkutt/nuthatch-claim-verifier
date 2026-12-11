@@ -123,7 +123,8 @@ src/nuthatch/
   graph/      LangGraph run graph and checkpointing
   pack/       pack, summary and report writers
   eval/       (V2, only if needed) planted errors, metrics
-config/       sources.toml (secondary domains), defaults
+  defaults.toml  model, HTTP limits, rate limits, ATLAS pin (packaged, so installed releases find it)
+config/       sources.toml (secondary domains)
 data/owasp/   OWASP ID tables with their year
 fixtures/     synthetic notes and recorded HTTP responses (contains injections, see above)
 private/      David's real data and run folders (git-ignored; agents never touch it)
@@ -139,3 +140,4 @@ docs/         spec.md, adr/, milestones/, dependencies.md
 | `uv run ruff check . && uv run ruff format --check . && uv run pyright` | Lint, format check, types |
 | `uv run nuthatch run --notes fixtures/notes --model fake:fixtures --sources fixtures/http` | Self-test on the synthetic notes (no network) |
 | `uv run nuthatch run --notes <checkout> --paths <glob> --model openrouter --online` | Live run (David only) |
+| `nuthatch run --notes . --range <before>..<after> --model openrouter --online --ci --out <tmp>` | Live run in the research workflow from the tagged release ([docs/research-workflow.md](docs/research-workflow.md)) |
