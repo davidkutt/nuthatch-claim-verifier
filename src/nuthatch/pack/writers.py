@@ -57,6 +57,8 @@ class RunInfo(_Strict):
     model: str
     model_origin: str = "--model"
     online: bool = False
+    ci: bool = False
+    """``--ci`` was set: only a setup error fails the run (exit code)."""
     sources: str | None = None
     max_cost_usd: float
     settings_digest: str

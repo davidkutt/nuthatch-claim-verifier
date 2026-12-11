@@ -1,7 +1,7 @@
 """Command line: ``nuthatch run`` (V1 brief, deliverables 10 and 12).
 
 ``nuthatch run --notes <dir> [--paths <glob>...] [--range BASE..HEAD] --model <m>
-[--sources <dir>] [--online] [--out <dir>] [--max-cost <usd>] [--resume <run_id>]``
+[--sources <dir>] [--online] [--ci] [--out <dir>] [--max-cost <usd>] [--resume <run_id>]``
 
 - ``--paths`` are globs relative to ``--notes``. Without ``--range``, globs that match no note and
   an absolute path are setup errors (a live run once matched nothing and nobody noticed); with
@@ -22,11 +22,15 @@
   never appear in output (cowbird ADR 0007).
 - ``--out`` is the parent of run folders (default ``private/runs/``).
 - ``--resume <run_id>`` continues a stopped run; it needs the original flags (the settings digest
-  is checked), so live switches stay visible on the command line.
+  is checked), so live switches stay visible on the command line. ``--ci`` is not one of them: it
+  changes only the exit code.
+- ``--ci`` runs in the research workflow: 0 when the run finished or stopped at the cost cap (the
+  findings and the verdicts stay in the outputs), 2 on a setup error, which would block the job
+  anyway. Rejected claims, parse errors and failed model calls never fail the job.
 
 Exit codes: 0 finished; 1 finished with rejected claims, parse errors or failed model calls;
 2 setup error; 3 stopped by the cost cap (partial pack written); 130 interrupted by Ctrl-C
-(resumable). When several apply, the highest wins.
+(resumable). When several apply, the highest wins. With ``--ci`` only 2 applies (and 130).
 """
 
 from __future__ import annotations
@@ -137,6 +141,11 @@ def _parser() -> argparse.ArgumentParser:
     )
     run.add_argument("--sources", type=Path, help="recorded responses or an earlier run's cache/")
     run.add_argument("--online", action="store_true", help="allow network fetches (live)")
+    run.add_argument(
+        "--ci",
+        action="store_true",
+        help="exit 2 only on a setup error; findings and the cost cap exit 0 (research workflow)",
+    )
     run.add_argument("--out", type=Path, default=DEFAULT_OUT, help="parent of run folders")
     run.add_argument("--max-cost", type=float, default=0.50, help="cost cap in USD (0.50)")
     run.add_argument("--resume", metavar="RUN_ID", help="continue a stopped run")
@@ -170,6 +179,8 @@ class Settings:
     max_cost: float
     resume: str | None
     config: Config
+    ci: bool = False
+    """``--ci``: only a setup error fails. Not in the digest, so it changes nothing else."""
     range_base: str | None = None
     range_head: str | None = None
     selection: tuple[str, ...] | None = None
@@ -254,6 +265,7 @@ def resolve_settings(args: argparse.Namespace, environ: MutableMapping[str, str]
         max_cost=float(args.max_cost),
         resume=args.resume,
         config=config,
+        ci=bool(args.ci),
         range_base=range_base,
         range_head=range_head,
         selection=selection,
@@ -326,7 +338,10 @@ def _check_resume(run_dir: Path, settings: Settings) -> RunInfo:
     return info
 
 
-def exit_code_for(result: RunResult) -> int:
+def exit_code_for(result: RunResult, *, ci: bool = False) -> int:
+    """The run's exit code. With ``--ci`` only a setup error fails, so a job never blocks."""
+    if ci:
+        return EXIT_SETUP if result.stop_reason == "model_setup" else EXIT_OK
     codes = [EXIT_OK]
     if result.rejected or result.parse_errors or result.section_errors:
         codes.append(EXIT_FINDINGS)
@@ -395,6 +410,7 @@ def _run(args: argparse.Namespace) -> int:
         model=str(settings.spec),
         model_origin=settings.model_origin,
         online=settings.online,
+        ci=settings.ci,
         sources=str(settings.sources) if settings.sources else None,
         max_cost_usd=settings.max_cost,
         settings_digest=settings.digest,
@@ -465,7 +481,7 @@ def _run(args: argparse.Namespace) -> int:
             )
         )
         return EXIT_OK
-    code = exit_code_for(result)
+    code = exit_code_for(result, ci=settings.ci)
     info.state = result.stop_reason or "finished"
     info.exit_code = code
     info.finished_at = utc_now().strftime("%Y-%m-%dT%H:%M:%SZ")

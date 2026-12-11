@@ -541,6 +541,142 @@ def test_a_run_without_out_writes_under_private_runs(
     }
 
 
+# --- CI mode -----------------------------------------------------------------------------------
+
+
+class _Failing(FixtureChatModel):
+    """Every call fails with an error the run records as a section error."""
+
+    async def _agenerate(self, messages: list[BaseMessage], *args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("the endpoint failed")
+
+
+class _Unauthorised(RuntimeError):
+    status_code = 401
+
+
+class _Refusing(FixtureChatModel):
+    """Every call is refused the way OpenRouter refuses a key it does not accept."""
+
+    async def _agenerate(self, messages: list[BaseMessage], *args: Any, **kwargs: Any) -> Any:
+        raise _Unauthorised("no such key")
+
+
+def test_ci_mode_exits_0_on_rejected_claims_and_records_itself(tmp_path: Path) -> None:
+    assert run(tmp_path / "ci", "--ci", model="fake:invent") == cli.EXIT_OK
+    run_dir = find_run(tmp_path / "ci")
+    data = report(run_dir)
+    assert data["rejected"]  # the findings stay in the report
+    assert (data["run"]["ci"], data["run"]["exit_code"]) == (True, cli.EXIT_OK)
+    # Without --ci the V1 codes hold.
+    assert run(tmp_path / "v1", model="fake:invent") == cli.EXIT_FINDINGS
+
+
+def test_ci_mode_exits_0_on_a_note_that_fails_to_parse(tmp_path: Path) -> None:
+    notes = tmp_path / "notes"
+    (notes / "inbox").mkdir(parents=True)
+    (notes / "inbox" / "awaiting.md").write_text(
+        "---\ndecision: awaiting-david\n---\n# Decide\n", encoding="utf-8"
+    )
+    (notes / "broken.md").write_text("---\ntitle: [\n---\n# Broken\n", encoding="utf-8")
+    for name, extra, expected in (("v1", (), cli.EXIT_FINDINGS), ("ci", ("--ci",), cli.EXIT_OK)):
+        code = cli.main(
+            [
+                "run",
+                "--notes",
+                str(notes),
+                "--model",
+                "fake:fixtures",
+                "--sources",
+                str(SOURCES),
+                "--out",
+                str(tmp_path / name),
+                *extra,
+            ]
+        )
+        assert code == expected
+        assert [r["reason"] for r in verdicts(find_run(tmp_path / name))] == [
+            "decision_note",
+            "parse_error",
+        ]
+
+
+def test_ci_mode_exits_0_on_failed_model_calls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def failing(spec: ModelSpec, notes: Path) -> FixtureChatModel:
+        return _Failing(notes_root=str(notes), mode=spec.fake_mode)
+
+    monkeypatch.setattr(cli, "FAKE_MODEL_FACTORY", failing)
+    assert run(tmp_path / "ci", "--ci") == cli.EXIT_OK
+    data = report(find_run(tmp_path / "ci"))
+    assert data["section_errors"]  # the failures stay in the report
+    assert data["run"]["ci"] is True
+    assert run(tmp_path / "v1") == cli.EXIT_FINDINGS
+
+
+def test_ci_mode_exits_0_at_the_cost_cap_with_the_verdicts_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def costly(spec: ModelSpec, notes: Path) -> FixtureChatModel:
+        return FixtureChatModel(notes_root=str(notes), mode=spec.fake_mode, cost_per_call=0.2)
+
+    monkeypatch.setattr(cli, "FAKE_MODEL_FACTORY", costly)
+    assert run(tmp_path / "ci", "--ci", "--max-cost", "0.5") == cli.EXIT_OK
+    run_dir = find_run(tmp_path / "ci")
+    data = report(run_dir)
+    assert data["stop_reason"] == "cost_cap"
+    assert data["run"]["exit_code"] == cli.EXIT_OK
+    rows = verdicts(run_dir)
+    assert rows
+    unreached = {n["note_path"] for n in data["not_reached"]}
+    assert unreached
+    assert {r["note_path"] for r in rows} >= unreached
+    for row in rows:
+        if row["note_path"] in unreached:
+            assert (row["verdict"], row["reason"]) == ("no_verdict", "not_reached")
+    # Without --ci the run still stops the job with 3.
+    assert run(tmp_path / "v1", "--max-cost", "0.5") == cli.EXIT_COST_CAP
+
+
+def test_ci_mode_still_exits_2_when_the_model_setup_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refusing(spec: ModelSpec, notes: Path) -> FixtureChatModel:
+        return _Refusing(notes_root=str(notes), mode=spec.fake_mode)
+
+    monkeypatch.setattr(cli, "FAKE_MODEL_FACTORY", refusing)
+    assert run(tmp_path / "ci", "--ci") == cli.EXIT_SETUP
+    data = report(find_run(tmp_path / "ci"))
+    assert data["stop_reason"] == "model_setup"
+    assert (data["run"]["ci"], data["run"]["exit_code"]) == (True, cli.EXIT_SETUP)
+    assert run(tmp_path / "v1") == cli.EXIT_SETUP
+
+
+def test_ci_mode_still_exits_2_on_a_plain_setup_error(tmp_path: Path) -> None:
+    code = cli.main(
+        [
+            "run",
+            "--notes",
+            "no-such-folder",
+            "--model",
+            "fake:fixtures",
+            "--ci",
+            "--out",
+            str(tmp_path),
+        ]
+    )
+    assert code == cli.EXIT_SETUP
+
+
+def test_ci_is_not_in_the_settings_digest() -> None:
+    plain = cli.resolve_settings(_namespace("--model", "fake:fixtures"), {})
+    assert not plain.ci
+    ci = cli.resolve_settings(_namespace("--model", "fake:fixtures", "--ci"), {})
+    assert ci.ci
+    assert plain.digest == ci.digest
+
+
 # --- exit codes and setup errors ---------------------------------------------------------------
 
 
@@ -555,6 +691,12 @@ def test_highest_exit_code_wins() -> None:
     assert cli.exit_code_for(RunResult(section_errors=[failed])) == 1
     assert cli.exit_code_for(RunResult(rejected=[rejected], stop_reason="model_setup")) == 2
     assert cli.exit_code_for(RunResult(rejected=[rejected], stop_reason="cost_cap")) == 3
+    # --ci changes only the exit code: a finish or the cost cap is 0, a setup error stays 2.
+    findings = RunResult(rejected=[rejected], section_errors=[failed])
+    assert cli.exit_code_for(findings, ci=True) == cli.EXIT_OK
+    assert cli.exit_code_for(RunResult(stop_reason="cost_cap"), ci=True) == cli.EXIT_OK
+    assert cli.exit_code_for(RunResult(stop_reason="model_setup"), ci=True) == cli.EXIT_SETUP
+    assert cli.exit_code_for(RunResult(), ci=True) == cli.EXIT_OK
 
 
 @pytest.mark.parametrize(

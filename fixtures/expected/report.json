@@ -14,6 +14,7 @@
     "model": "fake:fixtures",
     "model_origin": "--model",
     "online": false,
+    "ci": false,
     "sources": "fixtures/http",
     "max_cost_usd": 0.5,
     "settings_digest": "<digest>",
