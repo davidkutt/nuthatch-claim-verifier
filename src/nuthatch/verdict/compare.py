@@ -17,8 +17,10 @@ aliases) the same way and combine: any part contradicted makes the claim contrad
 verified make it verified, anything else stays unclear.
 
 Which advisory a claim is about: its own IDs first, else the note's frontmatter IDs if they name
-exactly one advisory, else ``unclear`` / ``ambiguous``. A 404 from an advisory API is not
-evidence that an ID doesn't exist; only a pinned ATLAS release is complete enough for that.
+exactly one advisory. If neither names one, there is nothing to compare the claim with: ``unclear``
+/ ``not_checked`` (ADR 0003), or ``unclear`` / ``ambiguous`` when the frontmatter names several. A
+404 from an advisory API is not evidence that an ID doesn't exist; only a pinned ATLAS release is
+complete enough for that.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import Literal
 
 from nuthatch.claims.patterns import advisory_kind, canonical
 from nuthatch.claims.schema import (
@@ -256,7 +259,9 @@ def linked(ids: Sequence[str], lookups: Mapping[str, Lookup]) -> list[list[str]]
     return groups
 
 
-def resolve_ids(claim: Claim, note: Note, lookups: Mapping[str, Lookup]) -> list[str] | Reason:
+def resolve_ids(
+    claim: Claim, note: Note, lookups: Mapping[str, Lookup]
+) -> list[str] | Literal["ambiguous", "not_checked"]:
     ids = advisory_ids(claim)
     if ids:
         return ids
@@ -266,7 +271,7 @@ def resolve_ids(claim: Claim, note: Note, lookups: Mapping[str, Lookup]) -> list
     ]
     groups = linked(list(dict.fromkeys(canonical_ids)), lookups)
     if not groups:
-        return "no_source"
+        return "not_checked"
     if len(groups) > 1:
         return "ambiguous"
     return groups[0]
@@ -700,6 +705,12 @@ def decide(claim: Claim, context: ClaimContext) -> Decision:
                 "not_checked",
                 note="OWASP IDs are checked from V2, when the OWASP tables arrive.",
             )
+        if claim.value.framework == "local":
+            return Decision(
+                "unclear",
+                "not_checked",
+                note="A local GRN- code names no external taxonomy; no source lists it.",
+            )
         return taxonomy_decision(claim, context.lookups.get(claim.value.id))
     if isinstance(claim, DateClaim) and claim.value.kind not in ("published", "updated"):
         return Decision(
@@ -715,11 +726,12 @@ def decide(claim: Claim, context: ClaimContext) -> Decision:
             "ambiguous",
             note="The claim names no advisory and the note's frontmatter names several.",
         )
-    if ids == "no_source" or isinstance(ids, str):
+    if ids == "not_checked":
         return Decision(
             "unclear",
-            "no_source",
-            note="The claim names no advisory and the note's frontmatter names none.",
+            "not_checked",
+            note="The claim names no advisory and the note's frontmatter names none, so there is "
+            "nothing to compare it with.",
         )
     records, failures = records_for(ids, context.lookups)
     if not records:

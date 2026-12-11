@@ -46,7 +46,7 @@ Rules:
   identifier: id (the CVE or GHSA), product it belongs to, aliases (other IDs the note gives for
     the same advisory).
   product: product, vendor, package.
-  taxonomy: framework (atlas or owasp), id, name, tactic.
+  taxonomy: framework (atlas, owasp or local for a GRN- code), id, name, tactic.
 - date claims: only dates of the advisory itself (published, updated, fixed, disclosed, reported).
   Never extract dates of events, competitions, deadlines or programme timelines.
 - Return an empty list if the section states nothing checkable.

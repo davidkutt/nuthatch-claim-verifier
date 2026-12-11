@@ -76,6 +76,11 @@ def test_system_prompt_names_the_value_format_of_each_type() -> None:
     assert "product, vendor, package" in system  # product fields
 
 
+def test_system_prompt_offers_local_grn_codes_as_a_taxonomy_framework() -> None:
+    system = flat_prompt()
+    assert "framework (atlas, owasp or local for a GRN- code), id, name, tactic" in system
+
+
 def test_system_prompt_forbids_dates_of_events_and_programme_timelines() -> None:
     system = flat_prompt()
     assert (

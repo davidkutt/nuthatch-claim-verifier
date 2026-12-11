@@ -175,7 +175,7 @@ class ProductValue(Strict):
 
 
 class TaxonomyValue(Strict):
-    framework: Literal["atlas", "owasp"]
+    framework: Literal["atlas", "owasp", "local"]
     id: str
     name: str | None = None
     tactic: str | None = None
@@ -184,11 +184,15 @@ class TaxonomyValue(Strict):
     @classmethod
     def _id_matches_framework(cls, value: str, info: ValidationInfo) -> str:
         framework = info.data.get("framework")
-        if framework not in ("atlas", "owasp"):
+        if framework not in ("atlas", "owasp", "local"):
             return value  # the framework error is reported on its own
         if not matches(framework, value):
-            hint = "an AML ID" if framework == "atlas" else "an OWASP ID with year"
-            msg = f"taxonomy id must be {hint}"
+            hints: dict[str, str] = {
+                "atlas": "an AML ID",
+                "owasp": "an OWASP ID with year",
+                "local": "a GRN- code such as GRN-0421",
+            }
+            msg = f"taxonomy id must be {hints[framework]}"
             raise ValueError(msg)
         return canonical(framework, value)
 
@@ -330,7 +334,9 @@ class ExtractedValue(Strict):
     product: str | None = None
     vendor: str | None = None
     aliases: list[str] | None = None
-    framework: str | None = Field(default=None, description="Taxonomy framework: atlas or owasp.")
+    framework: str | None = Field(
+        default=None, description="Taxonomy framework: atlas, owasp or local (a GRN- code)."
+    )
     name: str | None = None
     tactic: str | None = None
 

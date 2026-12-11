@@ -121,7 +121,8 @@ def check_claim(raw: object, note: Note, claim_id: str = "") -> Claim | Rejected
         for kind, item in _value_ids(extracted.type, typed.model_dump()):
             if not _in_note(note, item):
                 return reject("entity_not_in_note", "the value names an ID not in the note")
-            if item not in entities[kind]:
+            # A local GRN- code names nothing to look up; it stays in the value alone.
+            if kind != "local" and item not in entities[kind]:
                 entities[kind].append(item)
 
     return claim_from_dict(
@@ -147,6 +148,6 @@ def _value_ids(claim_type: str, value: Mapping[str, object]) -> list[tuple[IdKin
                 ids.append(("cve" if item.startswith("CVE-") else "ghsa", item))
     elif claim_type == "taxonomy":
         item, framework = value.get("id"), value.get("framework")
-        if isinstance(item, str) and framework in ("atlas", "owasp"):
+        if isinstance(item, str) and framework in ("atlas", "owasp", "local"):
             ids.append((cast("IdKind", framework), item))
     return ids

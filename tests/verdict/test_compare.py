@@ -326,10 +326,22 @@ def test_several_frontmatter_advisories_are_ambiguous() -> None:
     c = claim("weakness", {"cwe": ["CWE-22"]}, line=4, entities={})
     found = {**lookups(GLOBAL), "GHSA-0000-0000-0010": Lookup(key="GHSA-0000-0000-0010")}
     assert statuses(check(two, c, found)) == [("unclear", "ambiguous")]
+
+
+def test_no_advisory_anywhere_is_not_checked() -> None:
     none = parse_note("b.md", "# B\nx\n")
-    assert statuses(
-        check(none, claim("weakness", {"cwe": ["CWE-22"]}, line=2, entities={}), {})
-    ) == [("unclear", "no_source")]
+    [entry] = check(none, claim("weakness", {"cwe": ["CWE-22"]}, line=2, entities={}), {})
+    assert (entry.status, entry.reason) == ("unclear", "not_checked")
+    assert "nothing to compare it with" in entry.note
+
+
+def test_a_named_advisory_without_a_record_stays_no_source(note: Note) -> None:
+    assert statuses(check(note, claim("weakness", {"cwe": ["CWE-22"]}), {})) == [
+        ("unclear", "no_source")
+    ]
+    # Named only by the frontmatter: still an advisory the note names.
+    by_frontmatter = claim("weakness", {"cwe": ["CWE-22"]}, entities={})
+    assert statuses(check(note, by_frontmatter, {})) == [("unclear", "no_source")]
 
 
 # --- taxonomy and unchecked types --------------------------------------------------------------
@@ -369,6 +381,8 @@ def test_atlas_ids_names_and_tactics(note: Note) -> None:
     assert wrong.correct_value == {"name": "Synthetic Prompt Injection"}
     owasp = claim("taxonomy", {"framework": "owasp", "id": "LLM01:2025"}, entities={})
     assert statuses(check(note, owasp, atlas)) == [("unclear", "not_checked")]
+    local = claim("taxonomy", {"framework": "local", "id": "GRN-0421"}, entities={})
+    assert statuses(check(note, local, atlas)) == [("unclear", "not_checked")]
 
 
 @pytest.mark.parametrize("type_", ["prose", "scope_payout", "decision"])
