@@ -1,0 +1,7 @@
+{
+  "$comment": "Same checks as CI: lint, format check, types, tests, then the offline self-test on the synthetic notes must reproduce fixtures/expected/ (AGENTS.md, Commands). No network, no keys; the self-test writes to a temporary folder so nothing lands in the working tree.",
+  "command": "uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run pytest -q && d=$(mktemp -d) && uv run nuthatch run --notes fixtures/notes --model fake:fixtures --sources fixtures/http --out \"$d\" && uv run python tools/golden.py \"$d\"",
+  "maxRepairRounds": 2,
+  "timeoutSeconds": 600,
+  "tamperCheck": true
+}
