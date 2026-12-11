@@ -66,9 +66,10 @@ uv tool dir --bin >> "$GITHUB_PATH"
 
 `uv tool install` builds the tagged release into its own environment and puts `nuthatch` into uv's
 tool bin directory, which `uv tool dir --bin` names. The step adds that directory to `PATH` through
-`$GITHUB_PATH`, which applies to the steps after it; the install is its own step for that reason. To
-run it without installing, `uvx --from "git+https://github.com/davidkutt/nuthatch-claim-verifier@v0.2.0"
-nuthatch run ...` does the same in one command. Both commands are identical in bash and fish.
+`$GITHUB_PATH`, which applies to the steps after it; the install is its own step for that reason.
+To run it without installing,
+`uvx --from "git+https://github.com/davidkutt/nuthatch-claim-verifier@v0.2.0" nuthatch run ...`
+does the same in one command. Both commands are identical in bash and fish.
 
 The installed release carries its defaults (model, HTTP limits, rate limits, ATLAS pin) inside the
 package, so it needs nothing from this repository's checkout; CI runs the self-test from the built

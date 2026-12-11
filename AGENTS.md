@@ -140,3 +140,4 @@ docs/         spec.md, adr/, milestones/, dependencies.md
 | `uv run ruff check . && uv run ruff format --check . && uv run pyright` | Lint, format check, types |
 | `uv run nuthatch run --notes fixtures/notes --model fake:fixtures --sources fixtures/http` | Self-test on the synthetic notes (no network) |
 | `uv run nuthatch run --notes <checkout> --paths <glob> --model openrouter --online` | Live run (David only) |
+| `nuthatch run --notes . --range <before>..<after> --model openrouter --online --ci --out <tmp>` | Live run in the research workflow from the tagged release ([docs/research-workflow.md](docs/research-workflow.md)) |

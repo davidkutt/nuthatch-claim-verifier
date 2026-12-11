@@ -3,9 +3,10 @@
 ``nuthatch run --notes <dir> [--paths <glob>...] [--range BASE..HEAD] --model <m>
 [--sources <dir>] [--online] [--ci] [--out <dir>] [--max-cost <usd>] [--resume <run_id>]``
 
-- ``--paths`` are globs relative to ``--notes``. Without ``--range``, globs that match no note and
-  an absolute path are setup errors (a live run once matched nothing and nobody noticed); with
-  ``--range`` they narrow the range, and globs that match notes but nothing changed select nothing.
+- ``--paths`` are globs relative to ``--notes``. Globs that match no note in the checkout and an
+  absolute path are setup errors, with or without ``--range`` (a live run once matched nothing and
+  nobody noticed; ADR 0004). With ``--range`` they narrow the range, and globs that match notes but
+  nothing changed select nothing.
 - ``--range`` checks the notes added, modified or renamed between two commits of the local checkout
   (read-only git, no checkout switch, no fetch) and lists the deleted ones in the report. The notes
   are read from the working tree, so the checkout must be on ``<head>`` with no uncommitted changes

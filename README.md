@@ -8,7 +8,7 @@ official facts are missing, and what can't be settled without guessing.
 The repository is `davidkutt/nuthatch-claim-verifier`; code and docs call it nuthatch (pecker-tap until
 29 November 2026, CLI `tap`).
 
-**Status:** V1 done; V1.1 is next ([brief](docs/milestones/V1.1.md)).
+**Status:** V1.1 done; V2 only if needed ([brief](docs/milestones/V2.md)).
 
 ## Why
 
@@ -42,7 +42,9 @@ whose quotes code checks.
 In the research flow, research bots merge notes into a private repository on their own. After each
 merge a workflow there runs nuthatch on the notes that changed and marks the notes it lifts as
 `verified`. Nobody reviews single claims, and nuthatch never writes to the notes itself
-([ADR 0003](docs/adr/0003-fact-check-in-the-research-flow.md)).
+([ADR 0003](docs/adr/0003-fact-check-in-the-research-flow.md)). How that workflow installs a tagged
+release and calls nuthatch (`--range`, `--ci`), with an example:
+[docs/research-workflow.md](docs/research-workflow.md).
 
 Details: [docs/spec.md](docs/spec.md). Milestones: [V1](docs/milestones/V1.md),
 [V1.1](docs/milestones/V1.1.md), [V2](docs/milestones/V2.md) (only if needed).
@@ -57,8 +59,8 @@ uv sync
 uv run nuthatch run --notes fixtures/notes --model fake:fixtures --sources fixtures/http --out /tmp/nuthatch-runs
 ```
 
-It writes `pack.yaml`, `summary.md`, `report.json` and `run.json` into a run folder under the
-`--out` folder (default `private/runs/`).
+It writes `pack.yaml`, `summary.md`, `report.json`, `verdicts.json` and `run.json` into a run
+folder under the `--out` folder (default `private/runs/`).
 
 ## Data
 
