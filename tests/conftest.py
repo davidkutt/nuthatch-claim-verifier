@@ -4,12 +4,20 @@ from __future__ import annotations
 
 import os
 from collections.abc import Generator
+from pathlib import Path
 
 import pytest
+from gitnotes import GitNotes, build_git_notes
 
 from nuthatch.netguard import allow_network, block_network
 
 LIVE_SETTINGS = ("OPENROUTER_API_KEY", "NUTHATCH_OPENROUTER_MODEL", "GITHUB_TOKEN", "NVD_API_KEY")
+
+
+@pytest.fixture
+def git_notes(tmp_path: Path) -> GitNotes:
+    """A two-commit checkout with added, modified, renamed and deleted notes (the range tests)."""
+    return build_git_notes(tmp_path)
 
 
 @pytest.fixture(autouse=True)

@@ -50,6 +50,10 @@ class RunInfo(_Strict):
     notes_dir: str
     notes_sha: str = "unknown"
     selection: list[str] = Field(default_factory=list[str])
+    range_base: str | None = None
+    """The ``--range`` base commit, or ``None`` when the run selected by ``--paths`` only."""
+    range_head: str | None = None
+    """The ``--range`` head commit the checkout was on."""
     model: str
     model_origin: str = "--model"
     online: bool = False
@@ -81,6 +85,8 @@ class RunResult(_Strict):
     rejected: list[RejectedClaim] = Field(default_factory=list[RejectedClaim])
     skipped: list[SkippedClaim] = Field(default_factory=list[SkippedClaim])
     verdicts: list[NoteVerdictEntry] = Field(default_factory=list[NoteVerdictEntry])
+    deleted_notes: list[str] = Field(default_factory=list[str])
+    """Notes deleted in the range: listed, never checked."""
     parse_errors: list[NoteParseError] = Field(default_factory=list[NoteParseError])
     section_errors: list[SectionError] = Field(default_factory=list[SectionError])
     not_reached: list[NotReached] = Field(default_factory=list[NotReached])
@@ -135,6 +141,7 @@ def report_data(info: RunInfo, result: RunResult) -> dict[str, object]:
         "counts": counts(result),
         "entries": [e.model_dump(mode="json") for e in result.entries],
         "verdicts": [v.model_dump(mode="json") for v in result.verdicts],
+        "deleted_notes": list(result.deleted_notes),
         "rejected": [_rejected_dump(r) for r in result.rejected],
         "skipped": [s.model_dump(mode="json") for s in result.skipped],
         "parse_errors": [e.model_dump(mode="json") for e in result.parse_errors],
@@ -187,6 +194,8 @@ def summary_markdown(info: RunInfo, result: RunResult) -> str:
         f"- Cost: {result.cost_usd:.4f} USD for {len(result.calls)} model calls "
         f"({numbers['cost_per_claim_usd']:.6f} USD per claim; cap {info.max_cost_usd:.2f} USD)",
     ]
+    if info.range_base and info.range_head:
+        lines.append(f"- Range: {_span(info.range_base)}..{_span(info.range_head)}")
     if result.stop_message:
         lines.append(f"- Stopped early: {_span(result.stop_message, 300)}")
     lines += ["", "## Counts", "", "| Status | Entries |", "| --- | ---: |"]
@@ -207,6 +216,9 @@ def summary_markdown(info: RunInfo, result: RunResult) -> str:
             f"| {_span(v.note_path)} | {v.verdict} | {v.hard_facts} | {_verdict_why(v)} |"
             for v in result.verdicts
         ]
+
+    lines += ["", "## Deleted notes", ""]
+    lines += [f"- {_span(path)}" for path in result.deleted_notes] or ["None."]
 
     def section(title: str, entries: list[PackEntry], show_correct: bool = False) -> None:
         lines.extend(["", f"## {title}", ""])

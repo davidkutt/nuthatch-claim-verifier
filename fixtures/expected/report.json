@@ -9,6 +9,8 @@
     "notes_dir": "fixtures/notes",
     "notes_sha": "<notes_sha>",
     "selection": [],
+    "range_base": null,
+    "range_head": null,
     "model": "fake:fixtures",
     "model_origin": "--model",
     "online": false,
@@ -839,6 +841,7 @@
       "reason": null
     }
   ],
+  "deleted_notes": [],
   "rejected": [],
   "skipped": [
     {

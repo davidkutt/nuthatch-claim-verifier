@@ -192,6 +192,17 @@ def test_load_skips_hidden_and_non_markdown_and_filters_by_glob(tmp_path: Path) 
     assert [n.path for n in load_notes(tmp_path, ["*.md"]).notes] == ["b.md"]
 
 
+def test_load_takes_an_exact_path_allowlist(tmp_path: Path) -> None:
+    write(tmp_path, "a.md", "# A\n")
+    write(tmp_path, "b.md", "# B\n")
+    write(tmp_path, "advisories/c.md", "# C\n")
+    only = load_notes(tmp_path, allowlist=["advisories/c.md", "a.md"])
+    assert [n.path for n in only.notes] == ["a.md", "advisories/c.md"]
+    # An empty allowlist selects nothing; patterns and the allowlist both apply.
+    assert load_notes(tmp_path, allowlist=[]).notes == ()
+    assert load_notes(tmp_path, ["advisories/**"], allowlist=["b.md"]).notes == ()
+
+
 def test_a_broken_note_is_reported_and_the_rest_loads(tmp_path: Path) -> None:
     write(tmp_path, "good.md", "# Good\n")
     write(tmp_path, "broken.md", "---\nid: [\n---\n")

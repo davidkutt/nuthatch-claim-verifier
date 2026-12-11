@@ -80,6 +80,10 @@ class RunDeps:
     meter: CostMeter
     run_dir: Path
     info: RunInfo
+    allowlist: Sequence[str] | None = None
+    """Exact note paths from ``--range``; ``None`` reads every note that matches ``patterns``."""
+    deleted: Sequence[str] = ()
+    """Notes deleted in the range: listed in the report, never checked."""
     control: RunControl = field(default_factory=RunControl)
 
 
@@ -141,7 +145,7 @@ def build_graph(deps: RunDeps) -> Any:
     graph: Any = StateGraph(RunState)
 
     async def load(state: RunState) -> dict[str, Any]:
-        loaded = load_notes(deps.notes_dir, deps.patterns)
+        loaded = load_notes(deps.notes_dir, deps.patterns, deps.allowlist)
         return {
             "notes": [note.model_dump(mode="json") for note in loaded.notes],
             "parse_errors": [error.model_dump(mode="json") for error in loaded.errors],
@@ -357,6 +361,7 @@ def collect_result(state: RunState, deps: RunDeps) -> RunResult:
         ),
         rejected=[r for e in extractions for r in e.rejected],
         skipped=[s for e in extractions for s in e.skipped],
+        deleted_notes=list(deps.deleted),
         parse_errors=parse_errors,
         section_errors=section_errors,
         not_reached=not_reached,

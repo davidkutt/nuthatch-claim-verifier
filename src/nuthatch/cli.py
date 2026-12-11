@@ -1,8 +1,17 @@
 """Command line: ``nuthatch run`` (V1 brief, deliverables 10 and 12).
 
-``nuthatch run --notes <dir> [--paths <glob>...] --model <m> [--sources <dir>] [--online]
-[--out <dir>] [--max-cost <usd>] [--resume <run_id>]``
+``nuthatch run --notes <dir> [--paths <glob>...] [--range BASE..HEAD] --model <m>
+[--sources <dir>] [--online] [--out <dir>] [--max-cost <usd>] [--resume <run_id>]``
 
+- ``--paths`` are globs relative to ``--notes``. Without ``--range``, globs that match no note and
+  an absolute path are setup errors (a live run once matched nothing and nobody noticed); with
+  ``--range`` they narrow the range, and globs that match notes but nothing changed select nothing.
+- ``--range`` checks the notes added, modified or renamed between two commits of the local checkout
+  (read-only git, no checkout switch, no fetch) and lists the deleted ones in the report. The notes
+  are read from the working tree, so the checkout must be on ``<head>`` with no uncommitted changes
+  to a selected note (an ``assume-unchanged`` or ``skip-worktree`` index flag counts as one, since
+  git then hides the change); otherwise it is a setup error. An empty range is a normal empty
+  selection.
 - ``--model`` is required. ``fake:fixtures``, ``fake:invent`` and ``fake:inject`` never touch the
   network; ``openrouter`` and ``openrouter:<id>`` are live models.
 - ``--online`` lets the HTTP client reach the network; without it evidence comes only from
@@ -33,7 +42,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import httpx
 from langchain_core.language_models import BaseChatModel
@@ -44,6 +53,7 @@ from nuthatch.cost import CostMeter, read_ledger
 from nuthatch.envfile import EnvFileError, EnvFileResult, load_env_file
 from nuthatch.evidence.atlas import AtlasSource
 from nuthatch.evidence.http import HttpClient
+from nuthatch.excerpt import escape_excerpt
 from nuthatch.graph.run import LEDGER_FILE, RunDeps, run_graph
 from nuthatch.llm import (
     OPENROUTER_KEY_ENV,
@@ -59,7 +69,8 @@ from nuthatch.llm import (
     resolve_openrouter_id,
 )
 from nuthatch.netguard import block_network
-from nuthatch.notes.loader import notes_sha
+from nuthatch.notes.loader import iter_note_files, notes_sha
+from nuthatch.notes.range import RangeError, select_by_range
 from nuthatch.pack.writers import RunInfo, RunResult, counts, write_outputs, write_run_record
 from nuthatch.verdict.entry import STATUSES
 from nuthatch.verdict.notes import VERDICTS
@@ -70,6 +81,7 @@ EXIT_SETUP = 2
 EXIT_COST_CAP = 3
 EXIT_INTERRUPTED = 130
 
+PATHS_HINT = "--paths are globs relative to --notes; quote them in the shell"
 ENV_FILE = Path(".env")
 """Read from the working directory, and only when a live switch is set (spec)."""
 DEFAULT_OUT = Path("private") / "runs"
@@ -113,6 +125,12 @@ def _parser() -> argparse.ArgumentParser:
         help="notes to check, as globs relative to --notes (quote them); default: all",
     )
     run.add_argument(
+        "--range",
+        dest="range_spec",
+        metavar="BASE..HEAD",
+        help="notes changed between two commits of the checkout; --paths narrows the range",
+    )
+    run.add_argument(
         "--model",
         required=True,
         help="fake:fixtures, fake:invent, fake:inject, openrouter or openrouter:<model id>",
@@ -152,18 +170,37 @@ class Settings:
     max_cost: float
     resume: str | None
     config: Config
+    range_base: str | None = None
+    range_head: str | None = None
+    selection: tuple[str, ...] | None = None
+    """Exact note paths from ``--range``, or ``None`` to read every note matching ``--paths``."""
+    deleted: tuple[str, ...] = ()
+    """Notes deleted in the range: listed in the report, never checked."""
 
     @property
     def digest(self) -> str:
         data = {
             "notes": str(self.notes.resolve()),
             "paths": sorted(self.patterns),
+            "range": [self.range_base, self.range_head] if self.range_base else None,
             "model": str(self.spec),
             "sources": str(self.sources.resolve()) if self.sources else None,
             "online": self.online,
             "config": config_digest(self.config),
         }
         return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def _check_paths(notes: Path, patterns: Sequence[str]) -> None:
+    """Refuse an absolute ``--paths`` entry and globs that match no note in the checkout."""
+    for pattern in patterns:
+        if PurePosixPath(pattern).is_absolute():
+            msg = f"--paths {pattern!r} is an absolute path; {PATHS_HINT}"
+            raise SetupError(msg)
+    if patterns and next(iter(iter_note_files(notes, patterns)), None) is None:
+        named = ", ".join(repr(pattern) for pattern in patterns)
+        msg = f"--paths {named} matches no note under {notes}; {PATHS_HINT}"
+        raise SetupError(msg)
 
 
 def resolve_settings(args: argparse.Namespace, environ: MutableMapping[str, str]) -> Settings:
@@ -173,6 +210,19 @@ def resolve_settings(args: argparse.Namespace, environ: MutableMapping[str, str]
     if not args.notes.is_dir():
         msg = f"--notes {args.notes} is not a folder"
         raise SetupError(msg)
+    patterns = list(args.paths)
+    _check_paths(args.notes, patterns)
+    selection: tuple[str, ...] | None = None
+    range_base: str | None = None
+    range_head: str | None = None
+    deleted: tuple[str, ...] = ()
+    if args.range_spec is not None:
+        try:
+            selected = select_by_range(args.notes, args.range_spec, patterns)
+        except RangeError as exc:
+            raise SetupError(str(exc)) from None
+        range_base, range_head = selected.base, selected.head
+        selection, deleted = selected.changed, selected.deleted
     if args.sources is not None and not args.sources.is_dir():
         msg = f"--sources {args.sources} is not a folder"
         raise SetupError(msg)
@@ -195,7 +245,7 @@ def resolve_settings(args: argparse.Namespace, environ: MutableMapping[str, str]
         _warn(f"model {spec.model_id} (from {origin})")
     return Settings(
         notes=args.notes,
-        patterns=list(args.paths),
+        patterns=patterns,
         spec=spec,
         model_origin=origin,
         sources=args.sources,
@@ -204,6 +254,10 @@ def resolve_settings(args: argparse.Namespace, environ: MutableMapping[str, str]
         max_cost=float(args.max_cost),
         resume=args.resume,
         config=config,
+        range_base=range_base,
+        range_head=range_head,
+        selection=selection,
+        deleted=deleted,
     )
 
 
@@ -266,7 +320,7 @@ def _check_resume(run_dir: Path, settings: Settings) -> RunInfo:
     if info.settings_digest != settings.digest:
         msg = (
             f"run {info.run_id} was started with other settings; resume it with the same --notes, "
-            "--paths, --model, --sources and --online"
+            "--paths, --range, --model, --sources and --online"
         )
         raise SetupError(msg)
     return info
@@ -336,6 +390,8 @@ def _run(args: argparse.Namespace) -> int:
         notes_dir=str(settings.notes),
         notes_sha=notes_sha(settings.notes),
         selection=settings.patterns,
+        range_base=settings.range_base,
+        range_head=settings.range_head,
         model=str(settings.spec),
         model_origin=settings.model_origin,
         online=settings.online,
@@ -360,6 +416,8 @@ def _run(args: argparse.Namespace) -> int:
         deps = RunDeps(
             notes_dir=settings.notes,
             patterns=settings.patterns,
+            allowlist=settings.selection,
+            deleted=settings.deleted,
             model=model,
             model_name=str(settings.spec),
             http=http,
@@ -391,6 +449,22 @@ def _run(args: argparse.Namespace) -> int:
     if already_finished or result is None:
         _warn(f"run {run_id} has already finished; nothing to resume")
         return EXIT_SETUP
+    if settings.range_base and settings.range_head and not settings.selection:
+        info.state = "finished"
+        info.exit_code = EXIT_OK
+        info.finished_at = utc_now().strftime("%Y-%m-%dT%H:%M:%SZ")
+        info.duration_s = round(time.perf_counter() - started, 3)
+        write_outputs(run_dir, info, result)
+        print(
+            f"run {run_id}: no notes to check in {settings.range_base[:12]}.."
+            f"{settings.range_head[:12]}"
+            + (
+                "; deleted: " + ", ".join(escape_excerpt(path, 200) for path in settings.deleted)
+                if settings.deleted
+                else "; nothing changed"
+            )
+        )
+        return EXIT_OK
     code = exit_code_for(result)
     info.state = result.stop_reason or "finished"
     info.exit_code = code

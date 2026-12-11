@@ -31,6 +31,10 @@
 | `inbox/awaiting-decision.md` | no_verdict | 0 | decision_note |
 | `writeups/injected-payload-sample.md` | not_verified | 1 | `c-0020` contradicted |
 
+## Deleted notes
+
+None.
+
 ## Contradictions
 
 - `c-0001` `advisories/brambleport-auth-bypass.md:8`: `The brambleport authentication bypass is fixed in 2.4.1.` Correct: `{"fixed": "2.4.2"}`. Source: `https://api.github.com/advisories/GHSA-0000-0000-0010`.

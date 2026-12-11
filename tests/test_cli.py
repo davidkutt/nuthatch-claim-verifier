@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 import pytest
 import yaml
+from gitnotes import GitNotes, git
 from golden import DEFAULT_EXPECTED, compare, find_run
 from langchain_core.messages import BaseMessage
 
@@ -192,6 +193,200 @@ def test_a_note_that_fails_to_parse_is_a_no_verdict_with_its_reason(tmp_path: Pa
     assert report(run_dir)["verdicts"] == rows
     summary = (run_dir / "summary.md").read_text(encoding="utf-8")
     assert "| `broken.md` | no_verdict | 0 | parse_error |\n" in summary
+
+
+# --- selection by git range ---------------------------------------------------------------------
+
+
+def range_run(out: Path, notes: Path, *extra: str) -> int:
+    return cli.main(
+        [
+            "run",
+            "--notes",
+            str(notes),
+            "--model",
+            "fake:fixtures",
+            "--sources",
+            str(SOURCES),
+            "--out",
+            str(out),
+            *extra,
+        ]
+    )
+
+
+def test_a_range_run_records_both_shas_and_checks_only_the_changed_notes(
+    tmp_path: Path, git_notes: GitNotes
+) -> None:
+    out = tmp_path / "out"
+    code = range_run(out, git_notes.notes, "--range", f"{git_notes.base}..{git_notes.head}")
+    assert code == cli.EXIT_OK
+    run_dir = find_run(out)
+    info = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    assert (info["notes_sha"], info["range_base"], info["range_head"]) == (
+        git_notes.head,
+        git_notes.base,
+        git_notes.head,
+    )
+    data = report(run_dir)
+    # Added, modified and renamed notes are checked; the deleted one is only listed.
+    assert [r["note_path"] for r in verdicts(run_dir)] == [
+        "added.md",
+        "modified.md",
+        "renamed-new.md",
+    ]
+    assert data["deleted_notes"] == ["deleted.md"]
+    assert "deleted.md" not in {r["note_path"] for r in verdicts(run_dir)}
+    assert [e["note_path"] for e in pack(run_dir)] == ["modified.md"]
+    summary = (run_dir / "summary.md").read_text(encoding="utf-8")
+    assert f"- Range: `{git_notes.base}`..`{git_notes.head}`\n" in summary
+    assert "## Deleted notes" in summary
+    assert "- `deleted.md`" in summary
+
+
+def test_a_range_without_changed_notes_is_an_empty_selection(
+    tmp_path: Path, git_notes: GitNotes, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "out"
+    code = range_run(out, git_notes.notes, "--range", f"{git_notes.head}..{git_notes.head}")
+    assert code == cli.EXIT_OK
+    printed = capsys.readouterr().out.strip().splitlines()
+    assert len(printed) == 1
+    assert "no notes to check" in printed[0]
+    run_dir = find_run(out)
+    assert verdicts(run_dir) == []
+    assert report(run_dir)["deleted_notes"] == []
+
+
+def test_a_range_that_only_deleted_notes_lists_them_and_checks_nothing(
+    tmp_path: Path, git_notes: GitNotes, capsys: pytest.CaptureFixture[str]
+) -> None:
+    git(git_notes.repo, "rm", "-q", "notes/untouched.md")
+    git(git_notes.repo, "commit", "-q", "-m", "three")
+    out = tmp_path / "out"
+    code = range_run(out, git_notes.notes, "--range", f"{git_notes.head}..HEAD")
+    assert code == cli.EXIT_OK
+    printed = capsys.readouterr().out.strip().splitlines()
+    assert len(printed) == 1
+    assert "no notes to check" in printed[0]
+    run_dir = find_run(out)
+    assert verdicts(run_dir) == []
+    assert report(run_dir)["deleted_notes"] == ["untouched.md"]
+    assert "- `untouched.md`" in (run_dir / "summary.md").read_text(encoding="utf-8")
+
+
+def test_deleted_note_names_stay_escaped_and_capped_on_the_one_line(
+    tmp_path: Path, git_notes: GitNotes, capsys: pytest.CaptureFixture[str]
+) -> None:
+    hostile = "bad\nname.md"
+    long_name = "a" * 250 + ".md"
+    for name in (hostile, long_name):
+        (git_notes.notes / name).write_text("# Note\n", encoding="utf-8")
+    git(git_notes.repo, "add", "-A")
+    git(git_notes.repo, "commit", "-q", "-m", "three")
+    head = git(git_notes.repo, "rev-parse", "HEAD")
+    for name in (hostile, long_name):
+        git(git_notes.repo, "rm", "-q", f"notes/{name}")
+    git(git_notes.repo, "commit", "-q", "-m", "four")
+    code = range_run(tmp_path / "out", git_notes.notes, "--range", f"{head}..HEAD")
+    assert code == cli.EXIT_OK
+    printed = capsys.readouterr().out
+    # The names come from the repository, so they are data: escaped and capped, never raw.
+    assert len(printed.strip().splitlines()) == 1
+    assert "bad\\nname.md" in printed
+    assert "a" * 250 not in printed
+    assert "…" in printed
+    assert set(report(find_run(tmp_path / "out"))["deleted_notes"]) == {hostile, long_name}
+
+
+def test_paths_narrow_the_range_end_to_end(tmp_path: Path, git_notes: GitNotes) -> None:
+    out = tmp_path / "out"
+    code = range_run(
+        out,
+        git_notes.notes,
+        "--range",
+        f"{git_notes.base}..{git_notes.head}",
+        "--paths",
+        "modified.md",
+    )
+    assert code == cli.EXIT_OK
+    run_dir = find_run(out)
+    assert [r["note_path"] for r in verdicts(run_dir)] == ["modified.md"]
+    assert report(run_dir)["deleted_notes"] == []
+
+
+@pytest.mark.parametrize("with_range", [False, True])
+def test_paths_that_match_no_note_are_a_setup_error(
+    tmp_path: Path,
+    git_notes: GitNotes,
+    capsys: pytest.CaptureFixture[str],
+    with_range: bool,
+) -> None:
+    notes = "fixtures/notes" if not with_range else str(git_notes.notes)
+    extra = ["--range", f"{git_notes.base}..{git_notes.head}"] if with_range else []
+    code = cli.main(
+        [
+            "run",
+            "--notes",
+            notes,
+            "--paths",
+            "no-such/**/*.md",
+            *extra,
+            "--model",
+            "fake:fixtures",
+            "--sources",
+            str(SOURCES),
+            "--out",
+            str(tmp_path / "out"),
+        ]
+    )
+    assert code == cli.EXIT_SETUP
+    err = capsys.readouterr().err
+    assert "no-such/**/*.md" in err
+    assert "relative to --notes" in err
+
+
+def test_paths_that_match_notes_unchanged_in_the_range_select_nothing(
+    tmp_path: Path, git_notes: GitNotes, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "out"
+    code = range_run(
+        out,
+        git_notes.notes,
+        "--range",
+        f"{git_notes.base}..{git_notes.head}",
+        "--paths",
+        "untouched.md",
+    )
+    assert code == cli.EXIT_OK
+    printed = capsys.readouterr().out.strip().splitlines()
+    assert len(printed) == 1
+    assert "no notes to check" in printed[0]
+    assert verdicts(find_run(out)) == []
+
+
+@pytest.mark.parametrize("with_range", [False, True])
+def test_an_absolute_path_in_paths_is_a_setup_error(
+    tmp_path: Path,
+    git_notes: GitNotes,
+    capsys: pytest.CaptureFixture[str],
+    with_range: bool,
+) -> None:
+    absolute = str(git_notes.notes / "modified.md")
+    extra = ["--range", f"{git_notes.base}..{git_notes.head}"] if with_range else []
+    code = range_run(tmp_path / "out", git_notes.notes, "--paths", absolute, *extra)
+    assert code == cli.EXIT_SETUP
+    err = capsys.readouterr().err
+    assert absolute in err
+    assert "relative to --notes" in err
+
+
+def test_the_range_takes_part_in_the_settings_digest(tmp_path: Path, git_notes: GitNotes) -> None:
+    out = tmp_path / "out"
+    assert range_run(out, git_notes.notes, "--range", f"{git_notes.base}..{git_notes.head}") == 0
+    run_id = find_run(out).name
+    other = ["--range", f"{git_notes.head}..{git_notes.head}", "--resume", run_id]
+    assert range_run(out, git_notes.notes, *other) == cli.EXIT_SETUP
 
 
 # --- hostile and inventing extractors ----------------------------------------------------------
