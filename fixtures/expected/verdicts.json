@@ -20,6 +20,20 @@
     "reason": null
   },
   {
+    "note_path": "advisories/fernhollow-proxy-fixes.md",
+    "verdict": "verified",
+    "status_before": "unverified",
+    "hard_facts": 2,
+    "counts": {
+      "verified": 2,
+      "contradicted": 0,
+      "new_finding": 1,
+      "unclear": 0
+    },
+    "blocking": [],
+    "reason": null
+  },
+  {
     "note_path": "advisories/fernhollow-ssrf.md",
     "verdict": "not_verified",
     "status_before": null,
@@ -32,12 +46,12 @@
     },
     "blocking": [
       {
-        "claim_id": "c-0004",
+        "claim_id": "c-0006",
         "status": "contradicted",
         "reason": null
       },
       {
-        "claim_id": "c-0006",
+        "claim_id": "c-0008",
         "status": "unclear",
         "reason": "ambiguous"
       }
@@ -57,12 +71,12 @@
     },
     "blocking": [
       {
-        "claim_id": "c-0007",
+        "claim_id": "c-0009",
         "status": "unclear",
         "reason": "unreachable"
       },
       {
-        "claim_id": "c-0008",
+        "claim_id": "c-0010",
         "status": "unclear",
         "reason": "no_source"
       }
@@ -84,6 +98,20 @@
     "reason": null
   },
   {
+    "note_path": "atlas/grn-internal-mapping.md",
+    "verdict": "verified",
+    "status_before": null,
+    "hard_facts": 1,
+    "counts": {
+      "verified": 1,
+      "contradicted": 0,
+      "new_finding": 1,
+      "unclear": 1
+    },
+    "blocking": [],
+    "reason": null
+  },
+  {
     "note_path": "atlas/prompt-injection-taxonomy.md",
     "verdict": "not_verified",
     "status_before": null,
@@ -96,7 +124,7 @@
     },
     "blocking": [
       {
-        "claim_id": "c-0016",
+        "claim_id": "c-0020",
         "status": "contradicted",
         "reason": null
       }
@@ -130,11 +158,39 @@
     },
     "blocking": [
       {
-        "claim_id": "c-0020",
+        "claim_id": "c-0024",
         "status": "contradicted",
         "reason": null
       }
     ],
     "reason": null
+  },
+  {
+    "note_path": "writeups/prose-only-roundup.md",
+    "verdict": "no_verdict",
+    "status_before": null,
+    "hard_facts": 0,
+    "counts": {
+      "verified": 0,
+      "contradicted": 0,
+      "new_finding": 0,
+      "unclear": 0
+    },
+    "blocking": [],
+    "reason": "no_hard_fact"
+  },
+  {
+    "note_path": "writeups/unattributed-package-round.md",
+    "verdict": "no_verdict",
+    "status_before": null,
+    "hard_facts": 0,
+    "counts": {
+      "verified": 0,
+      "contradicted": 0,
+      "new_finding": 0,
+      "unclear": 1
+    },
+    "blocking": [],
+    "reason": "no_hard_fact"
   }
 ]

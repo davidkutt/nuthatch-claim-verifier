@@ -1,0 +1,11 @@
+# Only prose: every answer is skipped, so the note has no hard fact and gets no verdict.
+- first_line: 6
+  last_line: 6
+  quote: The reviewers agreed that dependency review is the weakest link
+  text: The reviewers agreed that dependency review is the weakest link.
+  type: prose
+- first_line: 7
+  last_line: 7
+  quote: Nobody expects the vendor to publish a write-up before the next round
+  text: Nobody expects the vendor to publish a write-up before the next round.
+  type: prose

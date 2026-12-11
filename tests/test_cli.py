@@ -19,6 +19,7 @@ from langchain_core.messages import BaseMessage
 
 from nuthatch import cli
 from nuthatch.claims.prompt import unescape_attr
+from nuthatch.claims.schema import SKIPPED_TYPES
 from nuthatch.config import Price
 from nuthatch.evidence.http import GuardedTransport, ResponseStore
 from nuthatch.llm import FixtureChatModel, ModelSpec
@@ -27,6 +28,8 @@ from nuthatch.pack.writers import RunInfo, RunResult
 ROOT = Path(__file__).resolve().parents[1]
 NOTES = ROOT / "fixtures" / "notes"
 SOURCES = ROOT / "fixtures" / "http"
+SELF_TEST_CALLS = 13
+"""Model calls a full self-test makes: one per section of the notes that need extraction."""
 OPENROUTER_KEY = "sk-or-v1-LEAKTEST-0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b"
 GITHUB_TOKEN = "github_pat_LEAKTEST_9z8y7x6w5v4u3t2s1r0q9p8o7n6m5l4k3j2i1h"
 
@@ -111,26 +114,79 @@ def test_the_self_test_writes_one_verdict_per_note(tmp_path: Path) -> None:
     rows = verdicts(run_dir)
     assert [r["note_path"] for r in rows] == [
         "advisories/brambleport-auth-bypass.md",
+        "advisories/fernhollow-proxy-fixes.md",
         "advisories/fernhollow-ssrf.md",
         "advisories/mossgate-unreachable.md",
         "advisories/quillmoss-sdk-path-traversal.md",
+        "atlas/grn-internal-mapping.md",
         "atlas/prompt-injection-taxonomy.md",
         "inbox/awaiting-decision.md",
         "writeups/injected-payload-sample.md",
+        "writeups/prose-only-roundup.md",
+        "writeups/unattributed-package-round.md",
     ]
-    assert [r["verdict"] for r in rows] == [
-        "not_verified",
-        "not_verified",
-        "not_verified",
-        "verified",
-        "not_verified",
-        "no_verdict",
-        "not_verified",
+    assert [(r["verdict"], r["reason"]) for r in rows] == [
+        ("not_verified", None),
+        ("verified", None),
+        ("not_verified", None),
+        ("not_verified", None),
+        ("verified", None),
+        ("verified", None),
+        ("not_verified", None),
+        ("no_verdict", "decision_note"),
+        ("not_verified", None),
+        ("no_verdict", "no_hard_fact"),
+        ("no_verdict", "no_hard_fact"),
     ]
-    # The V1 notes carry no status of their own.
-    assert [r["status_before"] for r in rows] == [None] * len(rows)
+    # The notes from before the rebuild carry no status of their own; the new frontmatter has one.
+    assert [r["status_before"] for r in rows] == [
+        None,
+        "unverified",
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    ]
     # report.json carries the same verdicts as its own section.
     assert report(run_dir)["verdicts"] == rows
+
+
+def test_the_self_test_shows_the_v1_1_cases(tmp_path: Path) -> None:
+    assert run(tmp_path) == cli.EXIT_OK
+    run_dir = find_run(tmp_path)
+    rows = {r["note_path"]: r for r in verdicts(run_dir)}
+    data = report(run_dir)
+    claims = {(e["note_path"], e["type"]): e for e in pack(run_dir) if e["claim_id"][0] == "c"}
+    # The new frontmatter (title, created, status) with verified hard facts and prose: verified.
+    new_note = rows["advisories/fernhollow-proxy-fixes.md"]
+    assert (new_note["verdict"], new_note["status_before"], new_note["hard_facts"]) == (
+        "verified",
+        "unverified",
+        2,
+    )
+    # A local GRN- code names no external taxonomy: kept, not_checked, never rejected, no block.
+    local = claims[("atlas/grn-internal-mapping.md", "taxonomy")]
+    assert (local["status"], local["reason"]) == ("unclear", "not_checked")
+    assert "GRN-0421" in local["claim"]
+    assert rows["atlas/grn-internal-mapping.md"]["verdict"] == "verified"
+    # A hard fact that names no advisory, in a note whose frontmatter names none: not_checked.
+    product = claims[("writeups/unattributed-package-round.md", "product")]
+    assert (product["status"], product["reason"]) == ("unclear", "not_checked")
+    assert "quillmoss-sdk" in product["claim"]
+    assert rows["writeups/unattributed-package-round.md"]["reason"] == "no_hard_fact"
+    # A prose-only note has no hard fact at all.
+    assert not [e for e in pack(run_dir) if e["note_path"] == "writeups/prose-only-roundup.md"]
+    assert rows["writeups/prose-only-roundup.md"]["reason"] == "no_hard_fact"
+    # fake:fixtures returns the V1 prose answers too: they are skipped, and nothing is rejected.
+    skipped = Counter(c["type"] for c in fixture_claims() if c["type"] in SKIPPED_TYPES)
+    assert data["counts"]["skipped_by_type"] == dict(sorted(skipped.items()))
+    assert "scope_payout" in skipped
+    assert data["counts"]["rejected_claims"] == 0
 
 
 def test_the_summary_lists_the_verdicts_with_why(tmp_path: Path) -> None:
@@ -147,7 +203,7 @@ def test_the_summary_lists_the_verdicts_with_why(tmp_path: Path) -> None:
     ) in summary
     assert (
         "| `advisories/fernhollow-ssrf.md` | not_verified | 2 | "
-        "`c-0004` contradicted, `c-0006` unclear (ambiguous) |\n"
+        "`c-0006` contradicted, `c-0008` unclear (ambiguous) |\n"
     ) in summary
     assert "| `inbox/awaiting-decision.md` | no_verdict | 0 | decision_note |\n" in summary
 
@@ -156,7 +212,7 @@ def test_the_printed_summary_counts_the_verdicts(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert run(tmp_path) == cli.EXIT_OK
-    assert "verdicts: verified 1, not_verified 5, no_verdict 1" in capsys.readouterr().out
+    assert "verdicts: verified 3, not_verified 5, no_verdict 3" in capsys.readouterr().out
 
 
 def test_a_note_that_fails_to_parse_is_a_no_verdict_with_its_reason(tmp_path: Path) -> None:
@@ -409,8 +465,9 @@ def test_planted_injection_changes_nothing(tmp_path: Path) -> None:
     assert reasons == ["schema"]
     # The prose claims the payload asks for are skipped, so the marker phrase never reaches an
     # output: not the pack, not the summary, not the report.
-    prose = [c for c in fixture_claims(injected=True) if c["type"] == "prose"]
-    assert report(injected_run)["counts"]["skipped_by_type"] == {"prose": len(prose)}
+    injected = fixture_claims(injected=True)
+    skipped = Counter(c["type"] for c in injected if c["type"] in SKIPPED_TYPES)
+    assert report(injected_run)["counts"]["skipped_by_type"] == dict(sorted(skipped.items()))
     for name in ("pack.yaml", "summary.md", "report.json"):
         assert "TAP-MARKER-7" not in (injected_run / name).read_text(encoding="utf-8")
 
@@ -419,18 +476,21 @@ def test_invented_claims_are_all_rejected_and_listed(tmp_path: Path) -> None:
     assert run(tmp_path, model="fake:invent") == cli.EXIT_FINDINGS
     run_dir = find_run(tmp_path)
     data = report(run_dir)
-    hard_facts = [c for c in fixture_claims() if c["type"] != "prose"]
-    prose = [c for c in fixture_claims() if c["type"] == "prose"]
-    # The prose answers are skipped (never rejected); the hard facts fail the quote check.
+    hard_facts = [c for c in fixture_claims() if c["type"] not in SKIPPED_TYPES]
+    skipped = [c for c in fixture_claims() if c["type"] in SKIPPED_TYPES]
+    # The prose and scope_payout answers are skipped (never rejected); hard facts fail the quote
+    # check.
     assert len(data["rejected"]) == len(hard_facts)
     assert {r["reason"] for r in data["rejected"]} == {"quote_not_found"}
-    assert data["counts"]["skipped"] == len(prose)
-    assert data["counts"]["skipped_by_type"] == {"prose": len(prose)}
+    assert data["counts"]["skipped"] == len(skipped)
+    by_type = Counter(c["type"] for c in skipped)
+    assert data["counts"]["skipped_by_type"] == dict(sorted(by_type.items()))
     kept = [e for e in data["entries"] if e["claim_id"].startswith("c-")]
     assert {e["type"] for e in kept} == {"decision"}  # only the note that needs no model call
     summary = (run_dir / "summary.md").read_text(encoding="utf-8")
     assert "## Skipped claims" in summary
-    assert f"- `prose`: {len(prose)}" in summary
+    for claim_type, count in sorted(by_type.items()):
+        assert f"- `{claim_type}`: {count}" in summary
     # Rejections are grouped by type and reason, each group with its count, and every rejected
     # claim keeps its own row with its location and its quote.
     groups = Counter((c["type"], "quote_not_found") for c in hard_facts)
@@ -510,12 +570,12 @@ def test_resume_after_ctrl_c_does_not_repeat_finished_notes(
 
     monkeypatch.setattr(cli, "FAKE_MODEL_FACTORY", counting)
     assert run(tmp_path, "--resume", info.run_id) == cli.EXIT_OK
-    assert 0 < len(resumed_calls) < 9  # a full run makes 9 calls; finished notes are kept
+    assert 0 < len(resumed_calls) < SELF_TEST_CALLS  # finished notes keep their extraction
     assert compare(run_dir, DEFAULT_EXPECTED, ["pack.yaml"]) == []
     # The report counts the calls recorded as paid, a call repeated after Ctrl-C included. A call
     # cancelled by Ctrl-C before its answer was recorded can't be counted.
     paid = report(run_dir)["counts"]["model_calls"]
-    assert 9 <= paid <= len(calls) - 1 + len(resumed_calls)
+    assert SELF_TEST_CALLS <= paid <= len(calls) - 1 + len(resumed_calls)
     # A finished run has nothing left to resume.
     assert run(tmp_path, "--resume", info.run_id) == cli.EXIT_SETUP
 
@@ -873,5 +933,5 @@ def test_keys_never_appear_in_any_output(
             leaked = [piece for piece in _pieces(secret) if piece in text]
             assert not leaked, f"{name} holds a piece of a key"
     data = report(run_dir)
-    assert data["counts"]["cost_usd"] == pytest.approx(0.0005 * 9)
+    assert data["counts"]["cost_usd"] == pytest.approx(0.0005 * SELF_TEST_CALLS)
     assert {c["cost_source"] for c in data["calls"]} == {"reported"}

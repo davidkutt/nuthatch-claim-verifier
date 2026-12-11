@@ -1,0 +1,21 @@
+# A local GRN- code names no external taxonomy: it is kept and stays unclear / not_checked. The
+# bounty amount is a scope_payout claim, which the research flow skips (ADR 0003) and never
+# rejects. The one hard fact is in the recorded advisory, so the note is verified.
+- first_line: 6
+  last_line: 6
+  quote: The internal triage code for the SDK round is GRN-0421
+  text: The internal triage code GRN-0421 covers the SDK round.
+  type: taxonomy
+  value: {framework: local, id: GRN-0421, name: Internal triage code}
+- first_line: 7
+  last_line: 7
+  quote: The weakness in GHSA-0000-0000-0001 is CWE-22
+  text: GHSA-0000-0000-0001 is a CWE-22 weakness.
+  type: weakness
+  entities: {ghsa: [GHSA-0000-0000-0001]}
+  value: {cwe: [CWE-22]}
+- first_line: 8
+  last_line: 8
+  quote: Our programme pays a bounty of 500 credits for a report like this one
+  text: The programme pays a bounty of 500 credits for a report like this one.
+  type: scope_payout

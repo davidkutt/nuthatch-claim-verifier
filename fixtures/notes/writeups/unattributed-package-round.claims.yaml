@@ -1,0 +1,13 @@
+# A hard fact that names no advisory, in a note whose frontmatter names none: nothing to compare
+# it with, so it is unclear / not_checked and the note gets no verdict (ADR 0003).
+- first_line: 6
+  last_line: 6
+  quote: This round covers the npm package quillmoss-sdk
+  text: This round covers the npm package quillmoss-sdk.
+  type: product
+  value: {product: quillmoss-sdk}
+- first_line: 7
+  last_line: 7
+  quote: The triage group has not filed an advisory for it yet
+  text: The triage group has not filed an advisory for the package yet.
+  type: prose
