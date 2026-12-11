@@ -438,8 +438,19 @@ def test_an_absolute_path_in_paths_is_a_setup_error(
 
 
 def test_the_range_takes_part_in_the_settings_digest(tmp_path: Path, git_notes: GitNotes) -> None:
+    def digest(*extra: str) -> str:
+        args = cli._parser().parse_args(  # pyright: ignore[reportPrivateUsage]
+            ["run", "--notes", str(git_notes.notes), "--model", "fake:fixtures", *extra]
+        )
+        return cli.resolve_settings(args, {}).digest
+
+    full = f"{git_notes.base}..{git_notes.head}"
+    assert digest("--range", full) == digest("--range", full)
+    assert digest("--range", full) != digest("--range", f"{git_notes.head}..{git_notes.head}")
+    assert digest("--range", full) != digest()
+
     out = tmp_path / "out"
-    assert range_run(out, git_notes.notes, "--range", f"{git_notes.base}..{git_notes.head}") == 0
+    assert range_run(out, git_notes.notes, "--range", full) == 0
     run_id = find_run(out).name
     other = ["--range", f"{git_notes.head}..{git_notes.head}", "--resume", run_id]
     assert range_run(out, git_notes.notes, *other) == cli.EXIT_SETUP
@@ -669,9 +680,19 @@ def test_ci_mode_exits_0_on_failed_model_calls(
 
     monkeypatch.setattr(cli, "FAKE_MODEL_FACTORY", failing)
     assert run(tmp_path / "ci", "--ci") == cli.EXIT_OK
-    data = report(find_run(tmp_path / "ci"))
+    run_dir = find_run(tmp_path / "ci")
+    data = report(run_dir)
     assert data["section_errors"]  # the failures stay in the report
     assert data["run"]["ci"] is True
+    # Every note with a failed section is no_verdict / extraction_failed, unless it waits for a
+    # decision or failed to parse, which come first (ADR 0004).
+    failed_notes = {e["note_path"] for e in data["section_errors"]}
+    rows = {row["note_path"]: row for row in verdicts(run_dir)}
+    assert failed_notes <= set(rows)
+    for path in failed_notes:
+        assert rows[path]["verdict"] == "no_verdict"
+        assert rows[path]["reason"] in ("extraction_failed", "decision_note", "parse_error")
+    assert any(rows[path]["reason"] == "extraction_failed" for path in failed_notes)
     assert run(tmp_path / "v1") == cli.EXIT_FINDINGS
 
 

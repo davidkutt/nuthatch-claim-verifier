@@ -157,7 +157,9 @@ def test_a_decision_note_gets_a_no_verdict_and_keeps_its_entries() -> None:
     )
     assert (verdict.verdict, verdict.reason) == ("no_verdict", "decision_note")
     assert verdict.blocking == ()
-    assert verdict.counts["unclear"] == 1  # the decision entry stays, it is only not counted
+    # Every entry stays in the counts; the verified version claim is still a decided hard fact.
+    assert verdict.counts == {"verified": 1, "contradicted": 0, "new_finding": 0, "unclear": 1}
+    assert verdict.hard_facts == 1
 
 
 def test_a_parse_error_is_a_no_verdict_for_that_path() -> None:

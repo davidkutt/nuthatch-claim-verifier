@@ -16,8 +16,11 @@ After ``collect`` every selected note gets one of three verdicts:
 (ADR 0004). The blocking claims stay in ``blocking`` either way, because ``report.json`` and
 ``summary.md`` report them as before.
 
-Prose, ``scope_payout`` and ``decision`` claims never block (`new_finding` entries neither); a
-rejected or skipped claim never reaches this module. This module is pure: it reads no clock and no
+Whatever its type, a claim blocks when it is ``contradicted`` or ``unclear`` for a reason other than
+``not_checked``; ``new_finding`` entries never do. Prose, ``scope_payout`` and model-returned
+``decision`` claims are skipped before the checks, and a decision note's own entries are
+``unclear`` / ``not_checked``, so in V1.1 none of them blocks. A rejected or skipped claim never
+reaches this module. This module is pure: it reads no clock and no
 file. ``entries`` come in claim order and are grouped by note; a note nobody selected produces no
 verdict, and a parse error produces one after the parsed notes, in the order it was reported.
 """
