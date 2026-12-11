@@ -1,5 +1,5 @@
 # Offline only (ADR 0002): runs from this folder use this synthetic ATLAS release instead of
-# the pin in config/defaults.toml. --online runs ignore this file.
+# the pin in src/nuthatch/defaults.toml. --online runs ignore this file.
 [atlas]
 release = "v2099.01-synthetic"
 url = "https://atlas.tap-fixture.example/ATLAS-2099.01.yaml"

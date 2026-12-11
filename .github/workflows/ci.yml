@@ -42,6 +42,25 @@ jobs:
           --out "$RUNNER_TEMP/runs"
       - name: Compare with fixtures/expected
         run: uv run python tools/golden.py "$RUNNER_TEMP/runs"
+      # The same self-test from the built wheel, installed with the locked dependencies and run
+      # outside the checkout: a release installed from a tag must find everything it reads.
+      - name: Self-test from the installed wheel
+        run: |
+          uv build --wheel --out-dir "$RUNNER_TEMP/dist"
+          uv export --frozen --no-dev --format requirements-txt --no-emit-project \
+            --output-file "$RUNNER_TEMP/requirements.txt"
+          uv venv "$RUNNER_TEMP/wheel-venv"
+          uv pip install --python "$RUNNER_TEMP/wheel-venv/bin/python" --require-hashes \
+            --requirement "$RUNNER_TEMP/requirements.txt"
+          uv pip install --python "$RUNNER_TEMP/wheel-venv/bin/python" --no-deps \
+            "$RUNNER_TEMP"/dist/*.whl
+          mkdir "$RUNNER_TEMP/outside"
+          cp -R fixtures "$RUNNER_TEMP/outside/fixtures"
+          cd "$RUNNER_TEMP/outside"
+          "$RUNNER_TEMP/wheel-venv/bin/nuthatch" run --notes fixtures/notes --model fake:fixtures \
+            --sources fixtures/http --out "$RUNNER_TEMP/wheel-runs"
+      - name: Compare the wheel's self-test with fixtures/expected
+        run: uv run python tools/golden.py "$RUNNER_TEMP/wheel-runs"
 
   audit:
     # Known vulnerabilities in every locked dependency, dev tools included. The tool versions in

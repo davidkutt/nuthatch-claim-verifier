@@ -282,7 +282,7 @@ def _model(settings: Settings, environ: Mapping[str, str]) -> tuple[BaseChatMode
     price = model_config.prices.get(settings.spec.model_id)
     if price is None:
         msg = (
-            f"no list price for {settings.spec.model_id} in config/defaults.toml "
+            f"no list price for {settings.spec.model_id} in src/nuthatch/defaults.toml "
             "([model.prices]); the cost cap needs it before the first call"
         )
         raise SetupError(msg)

@@ -247,8 +247,8 @@ CVE.org records are read from the CNA container (an ADP container's CVSS only wh
 none); NVD records from NVD's own `Primary` metrics and weaknesses. A CVE that a GHSA record already
 lists as an alias reuses that lookup instead of searching GitHub again. The ATLAS release is
 fetched once per run, and its sha256 and `collection.version` must match the pin in
-`config/defaults.toml`; an offline `--sources` folder may pin a synthetic release instead
-(`pins.toml`, ADR 0002).
+`src/nuthatch/defaults.toml` (packaged with the tool, so an installed release finds it too); an
+offline `--sources` folder may pin a synthetic release instead (`pins.toml`, ADR 0002).
 
 **No network by default.** Without `--online`, evidence comes only from `--sources <dir>`: recorded
 fixtures or the cache of an earlier run. A source that isn't there gives `unclear` with reason
@@ -311,7 +311,7 @@ written by strangers. Both are data.
   reported usage; the run stops before a call that could cross the cap and says how far it got.
   Before each call, spent so far plus the most expensive call so far must stay under the cap; before
   the first call, the prompt's input tokens (one per three characters) plus the maximum output
-  tokens at the list price in `config/defaults.toml`. Calls in flight count with their reservation.
+  tokens at the list price in `src/nuthatch/defaults.toml`. Calls in flight count with their reservation.
   A live model without a list price there is refused. In V1 the cap can only stop extraction: claims
   already extracted are still checked by code, and the notes not reached are listed.
 - OpenRouter answers 401, 402, 403 or 404 (no endpoint with zero data retention and forced tool
