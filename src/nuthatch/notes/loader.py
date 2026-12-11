@@ -24,7 +24,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 LIST_KEYS = ("sources", "cve", "ghsa", "extends", "supersedes")
-SCALAR_KEYS = ("id", "decision", "review")
+SCALAR_KEYS = ("id", "title", "created", "status", "decision", "review")
 DECISION_AWAITING = "awaiting-david"
 
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
@@ -39,6 +39,11 @@ class _Strict(BaseModel):
 
 class Frontmatter(_Strict):
     id: str | None = None
+    title: str | None = None
+    created: str | None = None
+    """The note's creation date as an ISO string (a YAML date is normalised on load)."""
+    status: str | None = None
+    """The note's own verification status, as written (``unverified``, ``verified``, ...)."""
     sources: tuple[str, ...] = ()
     cve: tuple[str, ...] = ()
     ghsa: tuple[str, ...] = ()
