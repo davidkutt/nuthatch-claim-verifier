@@ -8,4 +8,22 @@
 # reason = "Only reachable through the X parser, which nuthatch never calls; fix due in 1.2.3."
 # expires = 2027-02-15
 
-ignore = []
+[[ignore]]
+id = "PYSEC-2026-4403"
+reason = "Hash collisions in orjson.loads() (CVE-2026-111182). orjson is only a transitive dependency (langsmith, langgraph-sdk). nuthatch calls it through none of them: langgraph uses it only in the SQLite store (nuthatch uses the SQLite checkpointer), langsmith only for tracing (off), langgraph-sdk not at all; the offline self-test makes no orjson call. No fixed release yet (3.13.0 is the latest)."
+expires = 2027-01-10
+
+[[ignore]]
+id = "PYSEC-2026-4404"
+reason = "Heap buffer overflow in orjson.dumps() (CVE-2026-111186). orjson is only a transitive dependency (langsmith, langgraph-sdk). nuthatch calls it through none of them: langgraph uses it only in the SQLite store (nuthatch uses the SQLite checkpointer), langsmith only for tracing (off), langgraph-sdk not at all; the offline self-test makes no orjson call. No fixed release yet (3.13.0 is the latest)."
+expires = 2027-01-10
+
+[[ignore]]
+id = "PYSEC-2026-4405"
+reason = "Use-after-free in orjson.loads() (CVE-2026-111189). orjson is only a transitive dependency (langsmith, langgraph-sdk). nuthatch calls it through none of them: langgraph uses it only in the SQLite store (nuthatch uses the SQLite checkpointer), langsmith only for tracing (off), langgraph-sdk not at all; the offline self-test makes no orjson call. No fixed release yet (3.13.0 is the latest)."
+expires = 2027-01-10
+
+[[ignore]]
+id = "PYSEC-2026-4406"
+reason = "Heap buffer overflow in orjson.dumps() (CVE-2026-120506). orjson is only a transitive dependency (langsmith, langgraph-sdk). nuthatch calls it through none of them: langgraph uses it only in the SQLite store (nuthatch uses the SQLite checkpointer), langsmith only for tracing (off), langgraph-sdk not at all; the offline self-test makes no orjson call. No fixed release yet (3.13.0 is the latest)."
+expires = 2027-01-10
