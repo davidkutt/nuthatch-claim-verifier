@@ -338,6 +338,7 @@ def collect_result(state: RunState, deps: RunDeps) -> RunResult:
         notes=len(notes),
         entries=[*entries, *findings],
         rejected=[r for e in extractions for r in e.rejected],
+        skipped=[s for e in extractions for s in e.skipped],
         parse_errors=[NoteParseError.model_validate(p) for p in state.get("parse_errors", [])],
         section_errors=[s for e in extractions for s in e.errors],
         not_reached=[

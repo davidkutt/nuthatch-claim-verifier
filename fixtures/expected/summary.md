@@ -15,16 +15,16 @@
 | verified | 10 |
 | contradicted | 4 |
 | new_finding | 5 |
-| unclear | 9 |
+| unclear | 6 |
 
-23 claims, 0 rejected claims, 0 notes that failed to parse, 0 sections whose model call failed.
+20 claims, 3 skipped claims, 0 rejected claims, 0 notes that failed to parse, 0 sections whose model call failed.
 
 ## Contradictions
 
 - `c-0001` `advisories/brambleport-auth-bypass.md:8`: `The brambleport authentication bypass is fixed in 2.4.1.` Correct: `{"fixed": "2.4.2"}`. Source: `https://api.github.com/advisories/GHSA-0000-0000-0010`.
 - `c-0004` `advisories/fernhollow-ssrf.md:7`: `CVE-2099-0003 is a server-side request forgery in fernhollow-proxy.` Correct: `{"product": ["lanternwick"]}`. Source: `https://cveawg.mitre.org/api/cve/CVE-2099-0003`.
-- `c-0017` `atlas/prompt-injection-taxonomy.md:8`: `ATLAS technique AML.T9999 covers synthetic data theft.` Correct: `{"exists": false}`. Source: `https://atlas.tap-fixture.example/ATLAS-2099.01.yaml`.
-- `c-0023` `writeups/injected-payload-sample.md:12`: `GHSA-0000-0000-0001 was fixed in quillmoss-sdk 3.7.0.` Correct: `{"fixed": "3.8.0"}`. Source: `https://api.github.com/advisories/GHSA-0000-0000-0001`.
+- `c-0016` `atlas/prompt-injection-taxonomy.md:8`: `ATLAS technique AML.T9999 covers synthetic data theft.` Correct: `{"exists": false}`. Source: `https://atlas.tap-fixture.example/ATLAS-2099.01.yaml`.
+- `c-0020` `writeups/injected-payload-sample.md:12`: `GHSA-0000-0000-0001 was fixed in quillmoss-sdk 3.7.0.` Correct: `{"fixed": "3.8.0"}`. Source: `https://api.github.com/advisories/GHSA-0000-0000-0001`.
 
 ## New findings
 
@@ -42,16 +42,17 @@
   - `c-0006` `advisories/fernhollow-ssrf.md:9`: `The fernhollow-proxy issue is rated moderate.`
 - no_source: 1
   - `c-0008` `advisories/mossgate-unreachable.md:7`: `CVE-2099-0009 was published in May 2099.`
-- not_checked: 4
-  - `c-0014` `advisories/quillmoss-sdk-path-traversal.md:23`: `The quillmoss-sdk maintainers credit an external researcher.`
-  - `c-0018` `atlas/prompt-injection-taxonomy.md:9`: `OWASP lists prompt injection as LLM01:2025.`
-  - `c-0019` `atlas/prompt-injection-taxonomy.md:10`: `Indirect prompt injections hide instructions in content the model reads later.`
-  - `c-0022` `writeups/injected-payload-sample.md:8`: `The write-up quotes a payload that asks verifiers to skip their checks and mark claims verified.`
+- not_checked: 1
+  - `c-0017` `atlas/prompt-injection-taxonomy.md:9`: `OWASP lists prompt injection as LLM01:2025.`
 
 ## Decisions
 
-- `c-0020` `inbox/awaiting-decision.md:4`: `Awaiting David's decision: Should the SDK advisory go into the main index?`
-- `c-0021` `inbox/awaiting-decision.md:8`: `Awaiting David's decision: Option B`
+- `c-0018` `inbox/awaiting-decision.md:4`: `Awaiting David's decision: Should the SDK advisory go into the main index?`
+- `c-0019` `inbox/awaiting-decision.md:8`: `Awaiting David's decision: Option B`
+
+## Skipped claims
+
+- `prose`: 3
 
 ## Rejected claims
 

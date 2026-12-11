@@ -1,8 +1,10 @@
 """Claim extraction: one structured-output call per note section, then the code checks.
 
 The model gets the extraction schema as a forced tool call. Each claim in the reply is validated
-on its own (``claims.check``), so one bad claim never costs the rest of its section. Notes marked
-``decision: awaiting-david`` yield one ``decision`` claim per section without a model call.
+on its own (``claims.check``), so one bad claim never costs the rest of its section. A claim of a
+type the research flow leaves out (``scope_payout``, ``prose``, ``decision``) is dropped before the
+checks and counted as skipped, never rejected. Notes marked ``decision: awaiting-david`` yield one
+``decision`` claim per section without a model call.
 
 The cost cap is checked before every call. Once it is reached, or the model endpoint refuses the
 run's settings (missing key, no credit, no endpoint with zero data retention), the remaining
@@ -22,7 +24,14 @@ from pydantic import BaseModel, ConfigDict
 
 from nuthatch.claims.check import check_claim
 from nuthatch.claims.prompt import build_messages, prompt_chars
-from nuthatch.claims.schema import Claim, ExtractionResult, RejectedClaim, claim_from_dict
+from nuthatch.claims.schema import (
+    SKIPPED_TYPES,
+    Claim,
+    ExtractionResult,
+    RejectedClaim,
+    SkippedClaim,
+    claim_from_dict,
+)
 from nuthatch.cost import (
     CHARS_PER_TOKEN_ESTIMATE,
     CallRecord,
@@ -61,6 +70,7 @@ class NoteExtraction(_Strict):
     claims: tuple[dict[str, object], ...] = ()
     """Checked claims as JSON-ready dicts, ``claim_id`` still empty."""
     rejected: tuple[RejectedClaim, ...] = ()
+    skipped: tuple[SkippedClaim, ...] = ()
     calls: tuple[CallRecord, ...] = ()
     errors: tuple[SectionError, ...] = ()
     sections_not_reached: tuple[int, ...] = ()
@@ -125,6 +135,21 @@ def _raw_claims(reply: AIMessage) -> list[object] | None:
     return None
 
 
+def _skipped(raw: object, note: Note, section: Section) -> SkippedClaim | None:
+    """A claim of a type the research flow leaves out, or ``None`` to let the checks decide."""
+    if not isinstance(raw, Mapping):
+        return None
+    data = cast("Mapping[str, object]", raw)
+    claim_type = data.get("type")
+    if claim_type not in SKIPPED_TYPES:
+        return None  # an unknown type still goes through the checks and is rejected there
+    first, last = data.get("first_line"), data.get("last_line")
+    lines = (first, last) if isinstance(first, int) and isinstance(last, int) else None
+    return SkippedClaim(
+        note_path=note.path, section=section.index, type=str(claim_type), lines=lines
+    )
+
+
 async def _call(model: BaseChatModel, note: Note, section: Section) -> AIMessage:
     bound = model.bind_tools([ExtractionResult], tool_choice=EXTRACTION_TOOL)
     return await bound.ainvoke(build_messages(note, section))
@@ -143,6 +168,7 @@ async def extract_note(
         return NoteExtraction(note_path=note.path, claims=tuple(claims))
     claims: list[dict[str, object]] = []
     rejected: list[RejectedClaim] = []
+    skipped: list[SkippedClaim] = []
     calls: list[CallRecord] = []
     errors: list[SectionError] = []
     not_reached: list[int] = []
@@ -203,6 +229,10 @@ async def extract_note(
             )
             continue
         for item in raw:
+            left_out = _skipped(item, note, section)
+            if left_out is not None:
+                skipped.append(left_out)
+                continue
             checked = check_claim(item, note)
             if isinstance(checked, RejectedClaim):
                 rejected.append(checked)
@@ -212,6 +242,7 @@ async def extract_note(
         note_path=note.path,
         claims=tuple(claims),
         rejected=tuple(rejected),
+        skipped=tuple(skipped),
         calls=tuple(calls),
         errors=tuple(errors),
         sections_not_reached=tuple(not_reached),

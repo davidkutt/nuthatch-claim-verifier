@@ -39,7 +39,7 @@ ClaimType = Literal[
     "prose",
     "decision",
 ]
-CLAIM_TYPES: tuple[ClaimType, ...] = (
+HARD_FACT_TYPES: tuple[ClaimType, ...] = (
     "identifier",
     "severity",
     "weakness",
@@ -47,10 +47,11 @@ CLAIM_TYPES: tuple[ClaimType, ...] = (
     "date",
     "product",
     "taxonomy",
-    "scope_payout",
-    "prose",
-    "decision",
 )
+"""The types the extraction offers (ADR 0003): everything the code can compare."""
+SKIPPED_TYPES: tuple[ClaimType, ...] = ("scope_payout", "prose", "decision")
+"""Types the research flow leaves out: dropped before the checks, counted, never rejected."""
+CLAIM_TYPES: tuple[ClaimType, ...] = (*HARD_FACT_TYPES, *SKIPPED_TYPES)
 DateKind = Literal["published", "updated", "fixed", "disclosed", "reported"]
 SeverityLabel = Literal["low", "medium", "high", "critical"]
 CvssVersion = Literal["2.0", "3.0", "3.1", "4.0"]
@@ -347,7 +348,7 @@ class ExtractedClaim(Strict):
     last_line: int = Field(description="Line number shown before the last line of the quote.")
     quote: str = Field(description="Exact characters copied from those lines, without prefixes.")
     text: str = Field(description="The claim as one self-contained sentence.")
-    type: str = Field(description="One of: " + ", ".join(CLAIM_TYPES) + ".")
+    type: str = Field(description="One of: " + ", ".join(HARD_FACT_TYPES) + ".")
     entities: ExtractedEntities = Field(default_factory=ExtractedEntities)
     cited_urls: list[str] = Field(default_factory=list[str])
     value: ExtractedValue | None = None
@@ -357,6 +358,15 @@ class ExtractionResult(Strict):
     """Atomic, checkable claims from one note section."""
 
     claims: list[ExtractedClaim] = Field(default_factory=list[ExtractedClaim])
+
+
+class SkippedClaim(Strict):
+    """A claim the research flow leaves out (ADR 0003); it is dropped, not checked."""
+
+    note_path: str
+    section: int
+    type: str
+    lines: tuple[int, int] | None = None
 
 
 class RejectedClaim(Strict):

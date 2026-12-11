@@ -2,13 +2,14 @@
 
 - ``pack.yaml``: one entry per claim (spec schema), then the ``n-NNNN`` new findings.
 - ``summary.md``: counts per status, contradictions and new findings with their sources, unclear
-  claims by reason, decisions, rejected claims, errors and cost. English in V1.
+  claims by reason, decisions, skipped claims by type, rejected claims by type and reason, errors
+  and cost. English in V1.
 - ``report.json``: everything, machine-readable, including per-call model usage and cost.
 - ``run.json``: the run record (notes SHA, selection, model, settings digest, timings, errors).
 
 Text from notes, the model and sources is escaped and capped before it gets here (pack entries)
-or here (rejected quotes, error messages). In ``summary.md`` every such string sits in a code span,
-so nothing renders as a link, image or HTML.
+or here (rejected quotes and types, skipped types, error messages). In ``summary.md`` every such
+string sits in a code span, so nothing renders as a link, image or HTML.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from nuthatch.claims.extract import SectionError
-from nuthatch.claims.schema import RejectedClaim
+from nuthatch.claims.schema import RejectedClaim, SkippedClaim
 from nuthatch.cost import CallRecord
 from nuthatch.excerpt import code_span, escape_excerpt
 from nuthatch.notes.loader import NoteParseError
@@ -75,6 +76,7 @@ class RunResult(_Strict):
     notes: int = 0
     entries: list[PackEntry] = Field(default_factory=list[PackEntry])
     rejected: list[RejectedClaim] = Field(default_factory=list[RejectedClaim])
+    skipped: list[SkippedClaim] = Field(default_factory=list[SkippedClaim])
     parse_errors: list[NoteParseError] = Field(default_factory=list[NoteParseError])
     section_errors: list[SectionError] = Field(default_factory=list[SectionError])
     not_reached: list[NotReached] = Field(default_factory=list[NotReached])
@@ -98,6 +100,7 @@ class RunResult(_Strict):
 def counts(result: RunResult) -> dict[str, object]:
     by_status = Counter(e.status for e in result.entries)
     unclear = Counter(e.reason for e in result.entries if e.status == "unclear" and e.reason)
+    skipped = Counter(claim.type for claim in result.skipped)
     claims = len(result.claim_entries)
     return {
         "claims": claims,
@@ -105,6 +108,8 @@ def counts(result: RunResult) -> dict[str, object]:
         "by_status": {status: by_status.get(status, 0) for status in STATUSES},
         "unclear_by_reason": {reason: unclear.get(reason, 0) for reason in REASONS},
         "rejected_claims": len(result.rejected),
+        "skipped": len(result.skipped),
+        "skipped_by_type": dict(sorted(skipped.items())),
         "parse_errors": len(result.parse_errors),
         "section_errors": len(result.section_errors),
         "model_calls": len(result.calls),
@@ -126,6 +131,7 @@ def report_data(info: RunInfo, result: RunResult) -> dict[str, object]:
         "counts": counts(result),
         "entries": [e.model_dump(mode="json") for e in result.entries],
         "rejected": [_rejected_dump(r) for r in result.rejected],
+        "skipped": [s.model_dump(mode="json") for s in result.skipped],
         "parse_errors": [e.model_dump(mode="json") for e in result.parse_errors],
         "section_errors": [e.model_dump(mode="json") for e in result.section_errors],
         "not_reached": [n.model_dump(mode="json") for n in result.not_reached],
@@ -170,7 +176,8 @@ def summary_markdown(info: RunInfo, result: RunResult) -> str:
     lines += [f"| {status} | {by_status[status]} |" for status in STATUSES]
     lines += [
         "",
-        f"{numbers['claims']} claims, {numbers['rejected_claims']} rejected claims, "
+        f"{numbers['claims']} claims, {numbers['skipped']} skipped claims, "
+        f"{numbers['rejected_claims']} rejected claims, "
         f"{numbers['parse_errors']} notes that failed to parse, "
         f"{numbers['section_errors']} sections whose model call failed.",
     ]
@@ -213,15 +220,27 @@ def summary_markdown(info: RunInfo, result: RunResult) -> str:
         f"- {code_span(e.claim_id)} {_where(e)}: {code_span(e.claim)}" for e in decisions
     ] or ["None."]
 
+    skipped = Counter(claim.type for claim in result.skipped)
+    lines += ["", "## Skipped claims", ""]
+    if not skipped:
+        lines.append("None.")
+    lines += [
+        f"- {_span(claim_type, 40)}: {count}" for claim_type, count in sorted(skipped.items())
+    ]
     lines += ["", "## Rejected claims", ""]
     if not result.rejected:
         lines.append("None.")
+    groups: dict[tuple[str, str], list[RejectedClaim]] = {}
     for rejected in result.rejected:
-        where = rejected.note_path + (f":{rejected.lines[0]}" if rejected.lines else "")
-        lines.append(
-            f"- {_span(where)} {rejected.reason}: {_span(rejected.quote)}"
-            + (f" ({_span(rejected.detail, 300)})" if rejected.detail else "")
-        )
+        groups.setdefault((rejected.type, rejected.reason), []).append(rejected)
+    for (claim_type, reason), group in sorted(groups.items()):
+        lines.append(f"- {_span(claim_type or 'unknown', 40)} / {reason}: {len(group)}")
+        for rejected in group:
+            where = rejected.note_path + (f":{rejected.lines[0]}" if rejected.lines else "")
+            lines.append(
+                f"  - {_span(where)}: {_span(rejected.quote)}"
+                + (f" ({_span(rejected.detail, 300)})" if rejected.detail else "")
+            )
 
     problems = [
         *(f"{_span(e.path)}: {_span(e.message, 300)}" for e in result.parse_errors),

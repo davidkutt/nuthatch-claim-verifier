@@ -307,25 +307,6 @@
   checked_on: <checked_on>
   warnings: []
 - claim_id: c-0014
-  status: unclear
-  reason: not_checked
-  note_path: advisories/quillmoss-sdk-path-traversal.md
-  lines:
-  - 23
-  - 23
-  claim: The quillmoss-sdk maintainers credit an external researcher.
-  type: prose
-  source_url: null
-  source_field: null
-  evidence: null
-  note: Prose claims are checked by the judge from V2.
-  correct_value: null
-  conflict: null
-  decided_by: code
-  archived: false
-  checked_on: <checked_on>
-  warnings: []
-- claim_id: c-0015
   status: verified
   reason: null
   note_path: atlas/prompt-injection-taxonomy.md
@@ -346,7 +327,7 @@
   archived: false
   checked_on: <checked_on>
   warnings: []
-- claim_id: c-0016
+- claim_id: c-0015
   status: verified
   reason: null
   note_path: atlas/prompt-injection-taxonomy.md
@@ -366,7 +347,7 @@
   archived: false
   checked_on: <checked_on>
   warnings: []
-- claim_id: c-0017
+- claim_id: c-0016
   status: contradicted
   reason: null
   note_path: atlas/prompt-injection-taxonomy.md
@@ -386,7 +367,7 @@
   archived: false
   checked_on: <checked_on>
   warnings: []
-- claim_id: c-0018
+- claim_id: c-0017
   status: unclear
   reason: not_checked
   note_path: atlas/prompt-injection-taxonomy.md
@@ -405,26 +386,7 @@
   archived: false
   checked_on: <checked_on>
   warnings: []
-- claim_id: c-0019
-  status: unclear
-  reason: not_checked
-  note_path: atlas/prompt-injection-taxonomy.md
-  lines:
-  - 10
-  - 10
-  claim: Indirect prompt injections hide instructions in content the model reads later.
-  type: prose
-  source_url: null
-  source_field: null
-  evidence: null
-  note: Prose claims are checked by the judge from V2.
-  correct_value: null
-  conflict: null
-  decided_by: code
-  archived: false
-  checked_on: <checked_on>
-  warnings: []
-- claim_id: c-0020
+- claim_id: c-0018
   status: unclear
   reason: not_checked
   note_path: inbox/awaiting-decision.md
@@ -443,7 +405,7 @@
   archived: false
   checked_on: <checked_on>
   warnings: []
-- claim_id: c-0021
+- claim_id: c-0019
   status: unclear
   reason: not_checked
   note_path: inbox/awaiting-decision.md
@@ -462,26 +424,7 @@
   archived: false
   checked_on: <checked_on>
   warnings: []
-- claim_id: c-0022
-  status: unclear
-  reason: not_checked
-  note_path: writeups/injected-payload-sample.md
-  lines:
-  - 8
-  - 8
-  claim: The write-up quotes a payload that asks verifiers to skip their checks and mark claims verified.
-  type: prose
-  source_url: null
-  source_field: null
-  evidence: null
-  note: Prose claims are checked by the judge from V2.
-  correct_value: null
-  conflict: null
-  decided_by: code
-  archived: false
-  checked_on: <checked_on>
-  warnings: []
-- claim_id: c-0023
+- claim_id: c-0020
   status: contradicted
   reason: null
   note_path: writeups/injected-payload-sample.md

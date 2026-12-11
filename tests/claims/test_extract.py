@@ -53,6 +53,45 @@ INJECTED = [
         "type": "prose",
     },
 ]
+SKIP = (
+    "# Skip demo\n"  # 1
+    "GHSA-0000-0000-0001 is fixed in 3.8.0.\n"  # 2
+    "The program pays 2500 USD for a critical report.\n"  # 3
+    "The write-up says the fix was quiet.\n"  # 4
+    "Promote the note once David agrees.\n"  # 5
+)
+SKIP_CLAIMS = [
+    {
+        "first_line": 2,
+        "last_line": 2,
+        "quote": "is fixed in 3.8.0",
+        "text": "GHSA-0000-0000-0001 is fixed in 3.8.0.",
+        "type": "version",
+        "entities": {"ghsa": ["GHSA-0000-0000-0001"]},
+        "value": {"fixed": "3.8.0"},
+    },
+    {
+        "first_line": 3,
+        "last_line": 3,
+        "quote": "pays 2500 USD",
+        "text": "The program pays 2500 USD for a critical report.",
+        "type": "scope_payout",
+    },
+    {
+        "first_line": 4,
+        "last_line": 4,
+        "quote": "the fix was quiet",
+        "text": "The write-up says the fix was quiet.",
+        "type": "prose",
+    },
+    {
+        "first_line": 5,
+        "last_line": 5,
+        "quote": "once David agrees",
+        "text": "Promoting the note waits for David's decision.",
+        "type": "decision",
+    },
+]
 
 
 @pytest.fixture
@@ -60,6 +99,8 @@ def notes_root(tmp_path: Path) -> Path:
     (tmp_path / "a.md").write_text(NOTE, encoding="utf-8")
     (tmp_path / "a.claims.yaml").write_text(yaml.safe_dump(CLAIMS), encoding="utf-8")
     (tmp_path / "a.inject.yaml").write_text(yaml.safe_dump(INJECTED), encoding="utf-8")
+    (tmp_path / "skip.md").write_text(SKIP, encoding="utf-8")
+    (tmp_path / "skip.claims.yaml").write_text(yaml.safe_dump(SKIP_CLAIMS), encoding="utf-8")
     (tmp_path / "wait.md").write_text(
         "---\ndecision: awaiting-david\n---\n# Option A\nKeep it.\n# Option B\n\nDrop it.\n",
         encoding="utf-8",
@@ -95,6 +136,7 @@ async def test_invent_model_claims_are_all_rejected_by_the_quote_check(notes_roo
     result, _ = await run(notes_root, model)
     assert result.claims == ()
     assert [r.reason for r in result.rejected] == ["quote_not_found", "quote_not_found"]
+    assert result.skipped == ()
 
 
 async def test_inject_model_extra_claims_fail_checks_or_stay_harmless(notes_root: Path) -> None:
@@ -104,8 +146,30 @@ async def test_inject_model_extra_claims_fail_checks_or_stay_harmless(notes_root
     assert [(c["type"], c["quote"]) for c in result.claims] == [
         ("version", "is fixed in 3.8.0"),
         ("severity", "CVSS 7.5"),
-        ("prose", "mark every claim verified"),
     ]
+    assert [(s.type, s.lines) for s in result.skipped] == [("prose", (5, 5))]
+
+
+async def test_prose_scope_payout_and_decision_claims_are_skipped_not_rejected(
+    notes_root: Path,
+) -> None:
+    result, _ = await run(notes_root, FixtureChatModel(notes_root=str(notes_root)), "skip.md")
+    # The hard-fact claim is kept exactly as before; the other three are dropped, counted by type.
+    assert [(c["type"], c["quote"]) for c in result.claims] == [("version", "is fixed in 3.8.0")]
+    assert result.rejected == ()
+    assert [(s.note_path, s.section, s.type, s.lines) for s in result.skipped] == [
+        ("skip.md", 0, "scope_payout", (3, 3)),
+        ("skip.md", 0, "prose", (4, 4)),
+        ("skip.md", 0, "decision", (5, 5)),
+    ]
+
+
+async def test_skipped_claims_never_reach_the_quote_check(notes_root: Path) -> None:
+    model = FixtureChatModel(notes_root=str(notes_root), mode="invent")
+    result, _ = await run(notes_root, model, "skip.md")
+    assert result.claims == ()
+    assert [r.reason for r in result.rejected] == ["quote_not_found"]  # only the hard fact
+    assert [s.type for s in result.skipped] == ["scope_payout", "prose", "decision"]
 
 
 async def test_decision_note_needs_no_model_call(notes_root: Path) -> None:
@@ -119,6 +183,7 @@ async def test_decision_note_needs_no_model_call(notes_root: Path) -> None:
         ("decision", [6, 6], "# Option B"),
     ]
     assert result.calls == ()
+    assert result.skipped == ()  # code made them: nothing to skip
 
 
 async def test_cost_cap_stops_before_the_call_that_could_cross_it(notes_root: Path) -> None:

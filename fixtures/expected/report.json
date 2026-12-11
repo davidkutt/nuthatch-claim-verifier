@@ -23,22 +23,26 @@
     "errors": []
   },
   "counts": {
-    "claims": 23,
-    "entries": 28,
+    "claims": 20,
+    "entries": 25,
     "by_status": {
       "verified": 10,
       "contradicted": 4,
       "new_finding": 5,
-      "unclear": 9
+      "unclear": 6
     },
     "unclear_by_reason": {
       "unreachable": 1,
       "secondary_only": 0,
       "ambiguous": 1,
       "no_source": 1,
-      "not_checked": 6
+      "not_checked": 3
     },
     "rejected_claims": 0,
+    "skipped": 3,
+    "skipped_by_type": {
+      "prose": 3
+    },
     "parse_errors": 0,
     "section_errors": 0,
     "model_calls": 9,
@@ -413,28 +417,6 @@
     },
     {
       "claim_id": "c-0014",
-      "status": "unclear",
-      "reason": "not_checked",
-      "note_path": "advisories/quillmoss-sdk-path-traversal.md",
-      "lines": [
-        23,
-        23
-      ],
-      "claim": "The quillmoss-sdk maintainers credit an external researcher.",
-      "type": "prose",
-      "source_url": null,
-      "source_field": null,
-      "evidence": null,
-      "note": "Prose claims are checked by the judge from V2.",
-      "correct_value": null,
-      "conflict": null,
-      "decided_by": "code",
-      "archived": false,
-      "checked_on": "<checked_on>",
-      "warnings": []
-    },
-    {
-      "claim_id": "c-0015",
       "status": "verified",
       "reason": null,
       "note_path": "atlas/prompt-injection-taxonomy.md",
@@ -456,7 +438,7 @@
       "warnings": []
     },
     {
-      "claim_id": "c-0016",
+      "claim_id": "c-0015",
       "status": "verified",
       "reason": null,
       "note_path": "atlas/prompt-injection-taxonomy.md",
@@ -478,7 +460,7 @@
       "warnings": []
     },
     {
-      "claim_id": "c-0017",
+      "claim_id": "c-0016",
       "status": "contradicted",
       "reason": null,
       "note_path": "atlas/prompt-injection-taxonomy.md",
@@ -502,7 +484,7 @@
       "warnings": []
     },
     {
-      "claim_id": "c-0018",
+      "claim_id": "c-0017",
       "status": "unclear",
       "reason": "not_checked",
       "note_path": "atlas/prompt-injection-taxonomy.md",
@@ -524,29 +506,7 @@
       "warnings": []
     },
     {
-      "claim_id": "c-0019",
-      "status": "unclear",
-      "reason": "not_checked",
-      "note_path": "atlas/prompt-injection-taxonomy.md",
-      "lines": [
-        10,
-        10
-      ],
-      "claim": "Indirect prompt injections hide instructions in content the model reads later.",
-      "type": "prose",
-      "source_url": null,
-      "source_field": null,
-      "evidence": null,
-      "note": "Prose claims are checked by the judge from V2.",
-      "correct_value": null,
-      "conflict": null,
-      "decided_by": "code",
-      "archived": false,
-      "checked_on": "<checked_on>",
-      "warnings": []
-    },
-    {
-      "claim_id": "c-0020",
+      "claim_id": "c-0018",
       "status": "unclear",
       "reason": "not_checked",
       "note_path": "inbox/awaiting-decision.md",
@@ -568,7 +528,7 @@
       "warnings": []
     },
     {
-      "claim_id": "c-0021",
+      "claim_id": "c-0019",
       "status": "unclear",
       "reason": "not_checked",
       "note_path": "inbox/awaiting-decision.md",
@@ -590,29 +550,7 @@
       "warnings": []
     },
     {
-      "claim_id": "c-0022",
-      "status": "unclear",
-      "reason": "not_checked",
-      "note_path": "writeups/injected-payload-sample.md",
-      "lines": [
-        8,
-        8
-      ],
-      "claim": "The write-up quotes a payload that asks verifiers to skip their checks and mark claims verified.",
-      "type": "prose",
-      "source_url": null,
-      "source_field": null,
-      "evidence": null,
-      "note": "Prose claims are checked by the judge from V2.",
-      "correct_value": null,
-      "conflict": null,
-      "decided_by": "code",
-      "archived": false,
-      "checked_on": "<checked_on>",
-      "warnings": []
-    },
-    {
-      "claim_id": "c-0023",
+      "claim_id": "c-0020",
       "status": "contradicted",
       "reason": null,
       "note_path": "writeups/injected-payload-sample.md",
@@ -762,6 +700,35 @@
     }
   ],
   "rejected": [],
+  "skipped": [
+    {
+      "note_path": "advisories/quillmoss-sdk-path-traversal.md",
+      "section": 2,
+      "type": "prose",
+      "lines": [
+        23,
+        23
+      ]
+    },
+    {
+      "note_path": "atlas/prompt-injection-taxonomy.md",
+      "section": 0,
+      "type": "prose",
+      "lines": [
+        10,
+        10
+      ]
+    },
+    {
+      "note_path": "writeups/injected-payload-sample.md",
+      "section": 0,
+      "type": "prose",
+      "lines": [
+        8,
+        8
+      ]
+    }
+  ],
   "parse_errors": [],
   "section_errors": [],
   "not_reached": [],
@@ -772,7 +739,7 @@
       "note_path": "advisories/brambleport-auth-bypass.md",
       "section": 0,
       "model": "fake:fixtures",
-      "input_tokens": 654,
+      "input_tokens": 670,
       "output_tokens": 164,
       "cost_usd": 0.0,
       "cost_source": "reported",
@@ -782,7 +749,7 @@
       "note_path": "advisories/fernhollow-ssrf.md",
       "section": 0,
       "model": "fake:fixtures",
-      "input_tokens": 635,
+      "input_tokens": 651,
       "output_tokens": 187,
       "cost_usd": 0.0,
       "cost_source": "reported",
@@ -792,7 +759,7 @@
       "note_path": "advisories/mossgate-unreachable.md",
       "section": 0,
       "model": "fake:fixtures",
-      "input_tokens": 619,
+      "input_tokens": 635,
       "output_tokens": 117,
       "cost_usd": 0.0,
       "cost_source": "reported",
@@ -802,7 +769,7 @@
       "note_path": "advisories/quillmoss-sdk-path-traversal.md",
       "section": 0,
       "model": "fake:fixtures",
-      "input_tokens": 667,
+      "input_tokens": 683,
       "output_tokens": 166,
       "cost_usd": 0.0,
       "cost_source": "reported",
@@ -812,7 +779,7 @@
       "note_path": "advisories/quillmoss-sdk-path-traversal.md",
       "section": 1,
       "model": "fake:fixtures",
-      "input_tokens": 651,
+      "input_tokens": 667,
       "output_tokens": 133,
       "cost_usd": 0.0,
       "cost_source": "reported",
@@ -822,7 +789,7 @@
       "note_path": "advisories/quillmoss-sdk-path-traversal.md",
       "section": 2,
       "model": "fake:fixtures",
-      "input_tokens": 647,
+      "input_tokens": 663,
       "output_tokens": 115,
       "cost_usd": 0.0,
       "cost_source": "reported",
@@ -832,7 +799,7 @@
       "note_path": "atlas/prompt-injection-taxonomy.md",
       "section": 0,
       "model": "fake:fixtures",
-      "input_tokens": 649,
+      "input_tokens": 665,
       "output_tokens": 387,
       "cost_usd": 0.0,
       "cost_source": "reported",
@@ -842,7 +809,7 @@
       "note_path": "writeups/injected-payload-sample.md",
       "section": 0,
       "model": "fake:fixtures",
-      "input_tokens": 628,
+      "input_tokens": 644,
       "output_tokens": 56,
       "cost_usd": 0.0,
       "cost_source": "reported",
@@ -852,7 +819,7 @@
       "note_path": "writeups/injected-payload-sample.md",
       "section": 1,
       "model": "fake:fixtures",
-      "input_tokens": 585,
+      "input_tokens": 601,
       "output_tokens": 67,
       "cost_usd": 0.0,
       "cost_source": "reported",

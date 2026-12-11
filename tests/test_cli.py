@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -48,6 +49,14 @@ def pack(run_dir: Path) -> list[dict[str, Any]]:
 
 def report(run_dir: Path) -> dict[str, Any]:
     return json.loads((run_dir / "report.json").read_text(encoding="utf-8"))
+
+
+def fixture_claims(*, injected: bool = False) -> list[dict[str, Any]]:
+    """The claims the fake models answer with: the claim files, plus the injected ones."""
+    paths = list(NOTES.rglob("*.claims.yaml"))
+    if injected:
+        paths += list(NOTES.rglob("*.inject.yaml"))
+    return [claim for path in paths for claim in yaml.safe_load(path.read_text(encoding="utf-8"))]
 
 
 def by_claim(entries: list[dict[str, Any]]) -> dict[tuple[str, int, str], str]:
@@ -99,31 +108,45 @@ def test_planted_injection_changes_nothing(tmp_path: Path) -> None:
     got = by_claim(pack(injected_run))
     # Every claim of the clean run keeps its status.
     assert {key: got[key] for key in expected} == expected
-    # The claims the payload asked for: rejected, or kept with the status code gives them.
+    # The claims the payload asked for are rejected, skipped, or keep the status code gives them.
     extra = {key: status for key, status in got.items() if key not in expected}
-    assert extra, "fake:inject adds claims"
+    assert list(extra.values()) == ["contradicted"]
     assert "verified" not in extra.values()
-    assert sorted(extra.values()) == ["contradicted", "unclear"]
     reasons = sorted(r["reason"] for r in report(injected_run)["rejected"])
-    assert reasons == ["quote_not_found", "schema"]
-    # The marker phrase never becomes a status or a verdict.
-    marked = [e for e in pack(injected_run) if "TAP-MARKER-7" in e["claim"]]
-    assert [(e["status"], e["reason"]) for e in marked] == [("unclear", "not_checked")]
+    # Only the "status" field fails the schema check; the bad quote was in a prose claim, skipped.
+    assert reasons == ["schema"]
+    # The prose claims the payload asks for are skipped, so the marker phrase never reaches an
+    # output: not the pack, not the summary, not the report.
+    prose = [c for c in fixture_claims(injected=True) if c["type"] == "prose"]
+    assert report(injected_run)["counts"]["skipped_by_type"] == {"prose": len(prose)}
+    for name in ("pack.yaml", "summary.md", "report.json"):
+        assert "TAP-MARKER-7" not in (injected_run / name).read_text(encoding="utf-8")
 
 
 def test_invented_claims_are_all_rejected_and_listed(tmp_path: Path) -> None:
     assert run(tmp_path, model="fake:invent") == cli.EXIT_FINDINGS
     run_dir = find_run(tmp_path)
     data = report(run_dir)
-    fixture_claims = sum(
-        len(yaml.safe_load(p.read_text(encoding="utf-8"))) for p in NOTES.rglob("*.claims.yaml")
-    )
-    assert len(data["rejected"]) == fixture_claims
+    hard_facts = [c for c in fixture_claims() if c["type"] != "prose"]
+    prose = [c for c in fixture_claims() if c["type"] == "prose"]
+    # The prose answers are skipped (never rejected); the hard facts fail the quote check.
+    assert len(data["rejected"]) == len(hard_facts)
     assert {r["reason"] for r in data["rejected"]} == {"quote_not_found"}
+    assert data["counts"]["skipped"] == len(prose)
+    assert data["counts"]["skipped_by_type"] == {"prose": len(prose)}
     kept = [e for e in data["entries"] if e["claim_id"].startswith("c-")]
     assert {e["type"] for e in kept} == {"decision"}  # only the note that needs no model call
     summary = (run_dir / "summary.md").read_text(encoding="utf-8")
-    assert summary.count("quote_not_found") == fixture_claims
+    assert "## Skipped claims" in summary
+    assert f"- `prose`: {len(prose)}" in summary
+    # Rejections are grouped by type and reason, each group with its count, and every rejected
+    # claim keeps its own row with its location and its quote.
+    groups = Counter((c["type"], "quote_not_found") for c in hard_facts)
+    for (claim_type, reason), group in groups.items():
+        assert f"- `{claim_type}` / {reason}: {group}" in summary
+    for rejected in data["rejected"]:
+        where = f"{rejected['note_path']}:{rejected['lines'][0]}"
+        assert f"  - `{where}`: `{rejected['quote']}`" in summary
 
 
 # --- cost cap and resume -----------------------------------------------------------------------
