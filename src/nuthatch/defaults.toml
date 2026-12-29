@@ -2,7 +2,7 @@
 
 [model]
 # Model for a bare `--model openrouter` when NUTHATCH_OPENROUTER_MODEL is empty.
-default = "deepseek/deepseek-v4.1-flash"
+default = "deepseek/deepseek-v4.1-flash-1214"
 max_output_tokens = 4096
 temperature = 0.0
 timeout_s = 120
@@ -16,10 +16,13 @@ providers_ignore = []
 # List prices in USD per million tokens. Only used for the cost cap before the first call of a
 # run (input tokens plus max_output_tokens at list price); after that the cap uses OpenRouter's
 # reported cost. A live model without a price here is refused.
-[model.prices."deepseek/deepseek-v4.1-flash"]
-# OpenRouter model page, looked up on 23 November 2026; providers range up to 0.375 / 1.50.
-input_per_mtok = 0.30
-output_per_mtok = 1.20
+[model.prices."deepseek/deepseek-v4.1-flash-1214"]
+# The most expensive endpoint with zero data retention (https://openrouter.ai/api/v1/endpoints/zdr,
+# 29 December 2026; median 0.105 / 0.45): requests carry no price ceiling, so any of them can answer,
+# and the cap must not reserve too little. The model list shows 0.015 / 0.06, which no endpoint with
+# zero data retention charges.
+input_per_mtok = 0.90
+output_per_mtok = 3.65
 
 [http]
 user_agent = "nuthatch/0.1 (claim verifier; https://github.com/davidkutt/nuthatch-claim-verifier)"

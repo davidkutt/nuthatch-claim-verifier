@@ -339,8 +339,9 @@ written by strangers. Both are data.
 ## Model and settings
 
 - Model access through OpenRouter with zero data retention enforced (`provider.zdr`), like
-  cowbird. Default model: `deepseek/deepseek-v4.1-flash`. Providers can be pinned or excluded in
-  the config. If no endpoint satisfies the settings, the run stops with a clear error.
+  cowbird. Default model: `deepseek/deepseek-v4.1-flash-1214`, always the id with its date: the id
+  without one is the build of 10 September 2026, not the newest. Providers can be pinned or excluded
+  in the config. If no endpoint satisfies the settings, the run stops with a clear error.
 - `--model` is required: `fake:<script>` for tests and self-tests, `openrouter` or
   `openrouter:<id>` for live runs. `./.env` is opened only when a live switch is set, and each switch
   unlocks only its own names: `--model openrouter` reads `OPENROUTER_API_KEY` and
@@ -352,8 +353,10 @@ written by strangers. Both are data.
   Before each call, spent so far plus the most expensive call so far must stay under the cap; before
   the first call, the prompt's input tokens (one per three characters) plus the maximum output
   tokens at the list price in `src/nuthatch/defaults.toml`. Calls in flight count with their
-  reservation. A live model without a list price there is refused. In V1 the cap can only stop extraction: claims
-  already extracted are still checked by code, and the notes not reached are listed.
+  reservation. That price is the highest one among the model's endpoints with zero data retention,
+  because requests carry no price ceiling. A live model without a price there is refused. In V1 the
+  cap can only stop extraction: claims already extracted are still checked by code, and the notes not
+  reached are listed.
 - OpenRouter answers 401, 402, 403 or 404 (no endpoint with zero data retention and forced tool
   calls) stop extraction as a setup error (exit 2); other failed calls are listed per section and
   the run goes on. Error messages from providers are never copied into output, only their type and

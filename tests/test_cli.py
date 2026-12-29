@@ -931,7 +931,7 @@ def test_keys_never_appear_in_any_output(
     code = run(
         tmp_path,
         "--online",
-        model="openrouter:deepseek/deepseek-v4.1-flash",
+        model="openrouter:deepseek/deepseek-v4.1-flash-1214",
         sources=False,
     )
     assert code == cli.EXIT_OK
