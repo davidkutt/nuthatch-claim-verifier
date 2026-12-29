@@ -4,7 +4,7 @@ import httpx
 import pytest
 from langchain_openai import ChatOpenAI
 
-from nuthatch.claims.extract import RunControl, extract_note
+from nuthatch.claims.extract import NoteExtraction, RunControl, extract_note
 from nuthatch.config import Price
 from nuthatch.cost import CostMeter
 from nuthatch.llm import (
@@ -21,6 +21,7 @@ from nuthatch.llm import (
 from nuthatch.notes.loader import parse_note
 
 FAKE_KEY = "sk-or-v1-FAKE-LLM-TEST-not-a-real-key"
+CEILING = Price(input_per_mtok=0.3, output_per_mtok=1.2)
 
 
 @pytest.mark.parametrize(
@@ -81,11 +82,11 @@ def test_a_model_id_that_looks_like_the_key_is_refused_without_echoing_it() -> N
 
 def test_missing_key_is_a_clear_error() -> None:
     with pytest.raises(MissingApiKeyError, match="OPENROUTER_API_KEY"):
-        openrouter_model("vendor/model")
+        openrouter_model("vendor/model", max_price=CEILING)
 
 
 def test_assert_zdr_refuses_models_without_it() -> None:
-    model = openrouter_model("vendor/model", api_key=FAKE_KEY)
+    model = openrouter_model("vendor/model", max_price=CEILING, api_key=FAKE_KEY)
     model.extra_body = {"provider": {"zdr": False}}
     with pytest.raises(RuntimeError, match="zdr"):
         assert_zdr(model)
@@ -145,6 +146,7 @@ async def test_openrouter_request_demands_zdr_and_forces_the_tool_call() -> None
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     model = openrouter_model(
         "vendor/model",
+        max_price=CEILING,
         api_key=FAKE_KEY,
         http_async_client=client,
         max_output_tokens=1234,
@@ -152,13 +154,14 @@ async def test_openrouter_request_demands_zdr_and_forces_the_tool_call() -> None
     )
     assert isinstance(model, ChatOpenAI)
     note = parse_note("a.md", "# A\nThe SDK is fixed in 3.8.0.\n")
-    meter = CostMeter(0.5, Price(input_per_mtok=0.3, output_per_mtok=1.2), 1234)
+    meter = CostMeter(0.5, CEILING, 1234)
     result = await extract_note(
         note, model=model, model_name="openrouter:vendor/model", meter=meter, control=RunControl()
     )
     body = seen[0]
     assert body["provider"] == {
         "require_parameters": True,
+        "max_price": {"prompt": 0.3, "completion": 1.2},
         "ignore": ["SomeProvider"],
         "zdr": True,
         "data_collection": "deny",
@@ -170,3 +173,71 @@ async def test_openrouter_request_demands_zdr_and_forces_the_tool_call() -> None
     assert [(c.cost_usd, c.cost_source, c.input_tokens) for c in result.calls] == [
         (0.00042, "reported", 900)
     ]
+
+
+async def _extract(
+    answer: httpx.Response | type[httpx.TransportError], monkeypatch: pytest.MonkeyPatch
+) -> tuple[NoteExtraction, CostMeter, int]:
+    """One section against an endpoint that always answers (or fails) the same way."""
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if isinstance(answer, httpx.Response):
+            return httpx.Response(answer.status_code, json={"error": {"message": "no"}})
+        raise answer("no answer", request=request)
+
+    async def no_wait(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr("asyncio.sleep", no_wait)
+    model = openrouter_model(
+        "vendor/model",
+        max_price=CEILING,
+        api_key=FAKE_KEY,
+        http_async_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    meter = CostMeter(0.5, CEILING, 4096)
+    note = parse_note("a.md", "# A\nThe SDK is fixed in 3.8.0.\n")
+    result = await extract_note(
+        note, model=model, model_name="m", meter=meter, control=RunControl()
+    )
+    return result, meter, len(requests)
+
+
+@pytest.mark.parametrize("lost", [httpx.ReadTimeout, httpx.RemoteProtocolError])
+async def test_every_request_without_an_answer_counts_as_spent(
+    lost: type[httpx.TransportError], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result, meter, requests = await _extract(lost, monkeypatch)
+    assert requests == 2  # the call and its one retry, each with its own reservation
+    assert [call.cost_source for call in result.calls] == ["assumed"] * requests
+    assert all(call.cost_usd > 4096 * 1.2 / 1e6 for call in result.calls)
+    assert meter.spent == pytest.approx(sum(call.cost_usd for call in result.calls))
+    assert len(result.errors) == 1
+
+
+async def test_a_request_that_was_never_sent_costs_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    result, meter, _ = await _extract(httpx.ConnectError, monkeypatch)
+    assert len(result.errors) == 1
+    assert (result.calls, meter.spent) == ((), 0.0)
+
+
+@pytest.mark.parametrize("status", [429, 500, 503])
+async def test_an_error_answer_is_repeated_at_no_cost(
+    status: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result, meter, requests = await _extract(httpx.Response(status), monkeypatch)
+    assert requests == 3
+    assert (result.calls, meter.spent) == ((), 0.0)
+    [error] = result.errors
+    assert str(status) in error.message
+    assert ("price ceiling" in error.message) == (status == 503)
+
+
+async def test_a_timeout_reported_by_the_api_counts_as_spent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result, _, requests = await _extract(httpx.Response(504), monkeypatch)
+    assert requests == 2
+    assert [call.cost_source for call in result.calls] == ["assumed"] * 2

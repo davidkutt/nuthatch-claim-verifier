@@ -1,10 +1,12 @@
 """Cost cap for model calls (spec, Model and settings; V1 brief, deliverable 10).
 
 Before every call the meter reserves an amount and refuses the call if spent plus reserved would
-cross the cap. The reservation is the most expensive call so far; before the first call of a run
-it is the prompt's input tokens plus the maximum output tokens at list price. Input tokens are
-estimated generously (one token per three characters). After the call the reservation is replaced
-by the cost OpenRouter reports, or by tokens times list price when no cost comes back.
+cross the cap. The reservation is what the call can cost at most: the prompt's input tokens plus
+the maximum output tokens at the price ceiling that every request also sends as
+``provider.max_price`` (or the most expensive call so far, should one ever cost more). Input tokens
+are estimated generously (one token per three characters). After the call the reservation is
+replaced by the cost OpenRouter reports, or by tokens times the ceiling when no cost comes back. A
+request that was sent but never answered may still be billed: its reservation stays as its cost.
 
 Calls run concurrently, so reservations of calls still in flight count as spent. Every call is
 appended to the run's ledger (``calls.jsonl``) as soon as it returns, so a resumed run knows what
@@ -35,7 +37,8 @@ class CallRecord(BaseModel):
     input_tokens: int
     output_tokens: int
     cost_usd: float
-    cost_source: Literal["reported", "estimated"]
+    cost_source: Literal["reported", "estimated", "assumed"]
+    """``assumed``: no answer (timeout, lost connection), so the reservation counts as spent."""
     latency_s: float
 
 
@@ -74,14 +77,14 @@ class CostMeter:
     def max_call(self) -> float:
         return max((call.cost_usd for call in self.calls), default=0.0)
 
-    def first_call_estimate(self, prompt_chars: int) -> float:
+    def call_ceiling(self, prompt_chars: int) -> float:
         input_tokens = math.ceil(prompt_chars / CHARS_PER_TOKEN_ESTIMATE)
         return tokens_cost(self.price, input_tokens, self.max_output_tokens)
 
     async def reserve(self, prompt_chars: int) -> float:
         """Reserve the cost of the next call or raise ``CostCapReachedError``."""
         async with self._lock:
-            amount = self.max_call if self.calls else self.first_call_estimate(prompt_chars)
+            amount = max(self.max_call, self.call_ceiling(prompt_chars))
             if self.spent + self._pending + amount > self.cap_usd:
                 msg = (
                     f"the next model call could cross the cost cap of {self.cap_usd:.2f} USD "

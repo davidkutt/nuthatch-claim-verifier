@@ -20,7 +20,7 @@ from langchain_core.messages import BaseMessage
 from nuthatch import cli
 from nuthatch.claims.prompt import unescape_attr
 from nuthatch.claims.schema import SKIPPED_TYPES
-from nuthatch.config import Price
+from nuthatch.config import Price, load_config
 from nuthatch.evidence.http import GuardedTransport, ResponseStore
 from nuthatch.llm import FixtureChatModel, ModelSpec
 from nuthatch.pack.writers import RunInfo, RunResult
@@ -956,3 +956,31 @@ def test_keys_never_appear_in_any_output(
     data = report(run_dir)
     assert data["counts"]["cost_usd"] == pytest.approx(0.0005 * SELF_TEST_CALLS)
     assert {c["cost_source"] for c in data["calls"]} == {"reported"}
+
+
+def test_no_provider_under_the_price_ceiling_stops_with_a_clear_message(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[dict[str, Any]] = []
+
+    def no_endpoint(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(404, json={"error": {"code": 404, "message": "No endpoints found"}})
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", OPENROUTER_KEY)
+    monkeypatch.setattr(
+        cli,
+        "OPENROUTER_HTTP_CLIENT",
+        lambda: httpx.AsyncClient(transport=httpx.MockTransport(no_endpoint)),
+    )
+    assert run(tmp_path, model="openrouter") == cli.EXIT_SETUP
+    # Every request carries the ceiling the cost cap reserves with, and none goes out without it.
+    model = load_config().model
+    price = model.prices[model.default]
+    ceiling = {"prompt": price.input_per_mtok, "completion": price.output_per_mtok}
+    assert seen
+    assert all(body["provider"]["max_price"] == ceiling for body in seen)
+    out = capsys.readouterr().out
+    assert "price ceiling" in out
+    assert "src/nuthatch/defaults.toml" in out
+    assert report(find_run(tmp_path))["counts"]["cost_usd"] == 0.0

@@ -284,12 +284,13 @@ def _model(settings: Settings, environ: Mapping[str, str]) -> tuple[BaseChatMode
     if price is None:
         msg = (
             f"no list price for {settings.spec.model_id} in src/nuthatch/defaults.toml "
-            "([model.prices]); the cost cap needs it before the first call"
+            "([model.prices]); every request and the cost cap need it as the price ceiling"
         )
         raise SetupError(msg)
     try:
         model = openrouter_model(
             settings.spec.model_id,
+            max_price=price,
             api_key=environ.get(OPENROUTER_KEY_ENV),
             http_async_client=OPENROUTER_HTTP_CLIENT() if OPENROUTER_HTTP_CLIENT else None,
             timeout_s=model_config.timeout_s,

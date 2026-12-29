@@ -13,16 +13,16 @@ concurrency = 4
 providers_only = []
 providers_ignore = []
 
-# List prices in USD per million tokens. Only used for the cost cap before the first call of a
-# run (input tokens plus max_output_tokens at list price); after that the cap uses OpenRouter's
-# reported cost. A live model without a price here is refused.
+# Price ceilings in USD per million tokens. Every request sends its model's ceiling as
+# provider.max_price, so OpenRouter uses no endpoint above it, and the cost cap reserves each call
+# at the same price (input tokens plus max_output_tokens). A live model without a price here is
+# refused.
 [model.prices."deepseek/deepseek-v4.1-flash-1214"]
-# The most expensive endpoint with zero data retention (https://openrouter.ai/api/v1/endpoints/zdr,
-# 29 December 2026; median 0.105 / 0.45): requests carry no price ceiling, so any of them can answer,
-# and the cap must not reserve too little. The model list shows 0.015 / 0.06, which no endpoint with
-# zero data retention charges.
-input_per_mtok = 0.90
-output_per_mtok = 3.65
+# 51 of the 63 endpoints with zero data retention cost this or less, all with structured outputs
+# (https://openrouter.ai/api/v1/endpoints/zdr, 29 December 2026; median 0.105 / 0.45, highest
+# 0.90 / 3.65). If too few are left one day, raise it here; nothing else holds a price.
+input_per_mtok = 0.30
+output_per_mtok = 1.20
 
 [http]
 user_agent = "nuthatch/0.1 (claim verifier; https://github.com/davidkutt/nuthatch-claim-verifier)"
