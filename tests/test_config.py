@@ -34,6 +34,13 @@ def test_the_defaults_load_from_a_working_folder_outside_the_checkout(
     assert config.rate_limit("api.github.com").requests > 0
 
 
+def test_the_default_model_is_the_dated_id_and_has_a_price() -> None:
+    model = load_config().model
+    # Without a date the id is the build of 10 September 2026, not an alias for the newest one.
+    assert model.default == "deepseek/deepseek-v4.1-flash-1214"
+    assert model.default in model.prices  # without a price every live run is refused
+
+
 def test_an_explicit_path_still_loads_the_file_it_names(tmp_path: Path) -> None:
     copy = tmp_path / "custom.toml"
     shutil.copyfile(defaults_file(), copy)
