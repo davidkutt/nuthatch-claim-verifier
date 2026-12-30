@@ -320,6 +320,8 @@ load_notes ──> extract (per note) ──> fan out per claim (Send)
   original `--notes`, `--paths`, `--range`, `--model`, `--sources` and `--online` (the settings
   digest is checked), so live switches stay visible on the command line. `--max-cost` and `--ci`
   may change.
+- The first Ctrl-C stops the run and cleans up. Any further one within 2 seconds is ignored, so the
+  clean-up always gets to the end: the process ends, and the run stays resumable.
 
 ## Untrusted input
 

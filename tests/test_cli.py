@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
+import signal
+import subprocess
+import sys
 from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
@@ -23,7 +27,7 @@ from nuthatch.claims.schema import SKIPPED_TYPES
 from nuthatch.config import Price, load_config
 from nuthatch.evidence.http import GuardedTransport, ResponseStore
 from nuthatch.llm import FixtureChatModel, ModelSpec
-from nuthatch.pack.writers import RunInfo, RunResult
+from nuthatch.pack.writers import RunInfo, RunResult, write_run_record
 
 ROOT = Path(__file__).resolve().parents[1]
 NOTES = ROOT / "fixtures" / "notes"
@@ -589,6 +593,100 @@ def test_resume_after_ctrl_c_does_not_repeat_finished_notes(
     assert SELF_TEST_CALLS <= paid <= len(calls) - 1 + len(resumed_calls)
     # A finished run has nothing left to resume.
     assert run(tmp_path, "--resume", info.run_id) == cli.EXIT_SETUP
+
+
+CTRL_C_AGAIN_AND_AGAIN = """
+import asyncio, os, signal, sys
+from nuthatch import cli
+from nuthatch.llm import FixtureChatModel
+
+class Pressing(FixtureChatModel):
+    async def _agenerate(self, *args, **kwargs):
+        try:
+            os.kill(os.getpid(), signal.SIGINT)
+            await asyncio.sleep(60)
+        finally:
+            os.kill(os.getpid(), signal.SIGINT)  # and again while the run cleans up
+
+signal.signal(signal.SIGINT, signal.default_int_handler)
+cli.FAKE_MODEL_FACTORY = lambda spec, notes: Pressing(notes_root=str(notes))
+sys.exit(cli.main(sys.argv[1:]))
+"""
+
+
+def test_several_ctrl_c_end_the_run_once_and_leave_it_resumable(tmp_path: Path) -> None:
+    args = ["run", "--notes", "fixtures/notes", "--model", "fake:fixtures"]
+    args += ["--sources", "fixtures/http", "--out", str(tmp_path)]
+    # In its own process: what went wrong was that the process never ended (hence the timeout).
+    done = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", CTRL_C_AGAIN_AND_AGAIN, *args],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert done.returncode == cli.EXIT_INTERRUPTED
+    assert done.stderr.count("nuthatch: interrupted") == 1
+    assert "Traceback" not in done.stderr
+    run_dir = find_run(tmp_path)
+    assert run(tmp_path, "--resume", run_dir.name) == cli.EXIT_OK
+    assert compare(run_dir, DEFAULT_EXPECTED, ["pack.yaml"]) == []
+
+
+@pytest.fixture
+def ctrl_c() -> Iterator[None]:
+    """Ctrl-C works as in a terminal, also when a script started the tests in the background."""
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    yield
+    signal.signal(signal.SIGINT, before)
+
+
+@pytest.mark.usefixtures("ctrl_c")
+def test_a_late_ctrl_c_counts_again_when_the_clean_up_is_stuck(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(cli, "CLEAN_UP_S", 0.1)
+    cancelled: list[float] = []
+
+    async def stuck() -> None:
+        loop = asyncio.get_running_loop()
+        for delay in (0.01, 0.03, 0.05, 0.3):  # the second and third come too early
+            loop.call_later(delay, os.kill, os.getpid(), signal.SIGINT)
+        for _ in range(2):
+            try:
+                await asyncio.sleep(5)
+            except asyncio.CancelledError:
+                cancelled.append(loop.time())
+        raise asyncio.CancelledError
+
+    with pytest.raises(KeyboardInterrupt):
+        cli._run_until_ctrl_c(stuck())
+    first, second = cancelled
+    assert 0.1 <= second - first < 3
+    assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+
+
+@pytest.mark.usefixtures("ctrl_c")
+def test_ctrl_c_while_the_record_is_written_does_not_damage_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def interrupting(spec: ModelSpec, notes: Path) -> FixtureChatModel:
+        return _Interrupting(notes_root=str(notes), interrupt_on=1, calls=[])
+
+    def pressed(run_dir: Path, info: RunInfo) -> None:
+        if info.state == "interrupted":
+            os.kill(os.getpid(), signal.SIGINT)
+        write_run_record(run_dir, info)
+
+    monkeypatch.setattr(cli, "FAKE_MODEL_FACTORY", interrupting)
+    monkeypatch.setattr(cli, "write_run_record", pressed)
+    try:
+        assert run(tmp_path) == cli.EXIT_INTERRUPTED
+    except KeyboardInterrupt:  # would end the whole test session
+        pytest.fail("the second Ctrl-C got through")
+    record = (find_run(tmp_path) / "run.json").read_text(encoding="utf-8")
+    assert RunInfo.model_validate_json(record).state == "interrupted"
+    assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
 
 
 def test_resume_refuses_other_settings(tmp_path: Path) -> None:
