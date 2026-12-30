@@ -14,7 +14,13 @@ from langchain_openai import ChatOpenAI
 
 from nuthatch.claims.extract import NoteExtraction, RunControl, extract_note
 from nuthatch.config import Price
-from nuthatch.cost import CostCapReachedError, CostMeter, tokens_cost
+from nuthatch.cost import (
+    CostCapReachedError,
+    CostMeter,
+    count_open_calls,
+    read_ledger,
+    tokens_cost,
+)
 from nuthatch.llm import (
     MissingApiKeyError,
     ModelSpec,
@@ -227,7 +233,9 @@ async def test_an_answer_that_does_not_say_what_it_cost_counts_as_its_reservatio
 
 
 async def _extract(
-    answer: httpx.Response | type[httpx.TransportError], monkeypatch: pytest.MonkeyPatch
+    answer: httpx.Response | type[httpx.TransportError],
+    monkeypatch: pytest.MonkeyPatch,
+    ledger: Path | None = None,
 ) -> tuple[NoteExtraction, CostMeter, int]:
     """One section against an endpoint that always answers (or fails) the same way."""
     requests: list[httpx.Request] = []
@@ -248,7 +256,7 @@ async def _extract(
         api_key=FAKE_KEY,
         http_async_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
     )
-    meter = CostMeter(0.5, CEILING, 4096)
+    meter = CostMeter(0.5, CEILING, 4096, ledger=ledger)
     note = parse_note("a.md", "# A\nThe SDK is fixed in 3.8.0.\n")
     result = await extract_note(
         note, model=model, model_name="m", meter=meter, control=RunControl()
@@ -266,6 +274,15 @@ async def test_every_request_without_an_answer_counts_as_spent(
     assert all(call.cost_usd > 4096 * 1.2 / 1e6 for call in result.calls)
     assert meter.spent == pytest.approx(sum(call.cost_usd for call in result.calls))
     assert len(result.errors) == 1
+
+
+async def test_a_lost_request_is_on_file_once(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    ledger = tmp_path / "calls.jsonl"
+    await _extract(httpx.ReadTimeout, monkeypatch, ledger=ledger)
+    count_open_calls(ledger)  # what the end of an interrupted run does
+    assert len(read_ledger(ledger)) == 2
 
 
 async def test_a_request_that_was_never_sent_costs_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
