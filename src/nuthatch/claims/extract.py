@@ -19,6 +19,7 @@ sections of every note are skipped and listed as not reached.
 from __future__ import annotations
 
 import json
+import math
 import re
 import time
 from collections.abc import Mapping, Sequence
@@ -145,7 +146,9 @@ def _usage(reply: AIMessage) -> tuple[int, int, float | None]:
         if isinstance(token_usage, Mapping)
         else None
     )
-    reported = float(cost) if isinstance(cost, int | float) else None
+    # A negative or NaN cost would lower the total or switch the cap off: as good as no cost.
+    usable = isinstance(cost, int | float) and not isinstance(cost, bool) and 0 <= cost < math.inf
+    reported = float(cast("float", cost)) if usable else None
     return int(usage.get("input_tokens", 0)), int(usage.get("output_tokens", 0)), reported
 
 
@@ -268,17 +271,22 @@ async def _call_once(
             ),
         )
     input_tokens, output_tokens, reported = _usage(reply)
-    input_tokens = input_tokens or -(-chars // CHARS_PER_TOKEN_ESTIMATE)
+    if input_tokens <= 0:
+        input_tokens = -(-chars // CHARS_PER_TOKEN_ESTIMATE)
+    if reported is not None:
+        cost, source = reported, "reported"
+    elif output_tokens > 0:
+        cost, source = tokens_cost(meter.price, input_tokens, output_tokens), "estimated"
+    else:  # no usage: what the answer cost is unknown, so it cost what was reserved
+        cost, source = reserved, "assumed"
     record = CallRecord(
         note_path=note.path,
         section=section.index,
         model=model_name,
         input_tokens=input_tokens,
         output_tokens=output_tokens,
-        cost_usd=reported
-        if reported is not None
-        else tokens_cost(meter.price, input_tokens, output_tokens),
-        cost_source="reported" if reported is not None else "estimated",
+        cost_usd=cost,
+        cost_source=source,
         latency_s=round(time.perf_counter() - started, 4),
     )
     meter.settle(reserved, record)

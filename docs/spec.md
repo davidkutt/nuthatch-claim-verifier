@@ -360,8 +360,9 @@ written by strangers. Both are data.
   checked by code, and the notes not reached are listed.
 - **Calls without an answer.** A call that times out or loses its connection may still be billed, so
   its reservation counts as spent (`cost_source: assumed`); it is repeated once with a reservation of
-  its own. Rate limits and server errors are not billed and are repeated up to twice. Calls in flight
-  at Ctrl-C are not counted (at most four, about 0.006 USD each).
+  its own. An answer that states neither its cost nor its output tokens counts with its reservation
+  too; its claims are used. Rate limits and server errors are not billed and are repeated up to
+  twice. Calls in flight at Ctrl-C are not counted (at most four, about 0.006 USD each).
 - OpenRouter answers 401, 402, 403 or 404 (no endpoint with zero data retention and forced tool
   calls under the price ceiling) stop extraction as a setup error (exit 2); other failed calls are
   listed per section and the run goes on. A 503 can mean the same as a 404 or that every provider is

@@ -293,9 +293,9 @@ async def test_a_reply_that_never_structures_is_a_section_error_after_one_retry(
 ) -> None:
     result, _ = await run(notes_root, _Chatty(notes_root=str(notes_root)))
     assert {e.message for e in result.errors} == {"the model returned no structured result"}
-    # Two sections, each tried twice; a reply without token usage is estimated.
+    # Two sections, each tried twice; a reply without token usage costs its reservation.
     assert [call.section for call in result.calls] == [0, 0, 1, 1]
-    assert [call.cost_source for call in result.calls] == ["estimated"] * 4
+    assert [call.cost_source for call in result.calls] == ["assumed"] * 4
 
 
 async def test_the_section_error_carries_the_finish_reason(notes_root: Path) -> None:

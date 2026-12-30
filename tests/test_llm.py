@@ -175,6 +175,49 @@ async def test_openrouter_request_demands_zdr_and_forces_the_tool_call() -> None
     ]
 
 
+@pytest.mark.parametrize(
+    ("usage", "source"),
+    [
+        (None, "assumed"),
+        ({}, "assumed"),
+        ({"prompt_tokens": 900}, "assumed"),
+        ({"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}, "assumed"),
+        ({"prompt_tokens": 900, "cost": float("nan")}, "assumed"),
+        ({"prompt_tokens": 900, "cost": -5.0}, "assumed"),
+        ({"prompt_tokens": 900, "completion_tokens": 100, "cost": -5.0}, "estimated"),
+        ({"prompt_tokens": 900, "completion_tokens": 100}, "estimated"),
+        ({"prompt_tokens": 900, "completion_tokens": 100, "cost": 0}, "reported"),
+    ],
+)
+async def test_an_answer_that_does_not_say_what_it_cost_counts_as_its_reservation(
+    usage: dict[str, object] | None, source: str
+) -> None:
+    answer = {**_completion({"claims": []}), "usage": usage}
+    if usage is None:
+        del answer["usage"]
+    model = openrouter_model(
+        "vendor/model",
+        max_price=CEILING,
+        api_key=FAKE_KEY,
+        http_async_client=httpx.AsyncClient(
+            transport=httpx.MockTransport(
+                lambda _: httpx.Response(200, content=json.dumps(answer).encode())
+            )
+        ),
+    )
+    meter = CostMeter(0.5, CEILING, 4096)
+    note = parse_note("a.md", "# A\nThe SDK is fixed in 3.8.0.\n")
+    result = await extract_note(
+        note, model=model, model_name="m", meter=meter, control=RunControl()
+    )
+    [call] = result.calls
+    assert call.cost_source == source
+    most = 4096 * CEILING.output_per_mtok / 1e6  # plus the input
+    exact = {"reported": 0.0, "estimated": (900 * 0.3 + 100 * 1.2) / 1e6}
+    assert call.cost_usd > most if source == "assumed" else call.cost_usd == exact[source]
+    assert meter.spent == call.cost_usd
+
+
 async def _extract(
     answer: httpx.Response | type[httpx.TransportError], monkeypatch: pytest.MonkeyPatch
 ) -> tuple[NoteExtraction, CostMeter, int]:

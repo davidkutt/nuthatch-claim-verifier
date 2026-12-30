@@ -6,7 +6,8 @@ the maximum output tokens at the price ceiling that every request also sends as
 ``provider.max_price`` (or the most expensive call so far, should one ever cost more). Input tokens
 are estimated generously (one token per three characters). After the call the reservation is
 replaced by the cost OpenRouter reports, or by tokens times the ceiling when no cost comes back. A
-request that was sent but never answered may still be billed: its reservation stays as its cost.
+request that was sent but never answered may still be billed, and an answer without usage doesn't
+say what it cost: in both cases the reservation stays as the cost.
 
 Calls run concurrently, so reservations of calls still in flight count as spent. Every call is
 appended to the run's ledger (``calls.jsonl``) as soon as it returns, so a resumed run knows what
@@ -38,7 +39,8 @@ class CallRecord(BaseModel):
     output_tokens: int
     cost_usd: float
     cost_source: Literal["reported", "estimated", "assumed"]
-    """``assumed``: no answer (timeout, lost connection), so the reservation counts as spent."""
+    """``assumed``: no answer (timeout, lost connection) or one without usage, so the reservation
+    counts as spent."""
     latency_s: float
 
 
