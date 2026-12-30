@@ -1,4 +1,8 @@
 import json
+import time
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
+from email.utils import format_datetime
 
 import httpx
 import pytest
@@ -6,7 +10,7 @@ from langchain_openai import ChatOpenAI
 
 from nuthatch.claims.extract import NoteExtraction, RunControl, extract_note
 from nuthatch.config import Price
-from nuthatch.cost import CostMeter
+from nuthatch.cost import CostCapReachedError, CostMeter
 from nuthatch.llm import (
     MissingApiKeyError,
     ModelSpec,
@@ -284,3 +288,122 @@ async def test_a_timeout_reported_by_the_api_counts_as_spent(
     result, _, requests = await _extract(httpx.Response(504), monkeypatch)
     assert requests == 2
     assert [call.cost_source for call in result.calls] == ["assumed"] * 2
+
+
+def _in(seconds: float) -> str:
+    """An HTTP date that many seconds from now."""
+    return format_datetime(datetime.now(UTC) + timedelta(seconds=seconds), usegmt=True)
+
+
+async def _waits(
+    monkeypatch: pytest.MonkeyPatch,
+    refusals: list[httpx.Response],
+    *,
+    control: RunControl | None = None,
+    meter: CostMeter | None = None,
+    while_waiting: Callable[[], Awaitable[None]] | None = None,
+) -> tuple[list[float], NoteExtraction, RunControl]:
+    """The waits of one section that is refused with these responses, then answered."""
+    answers = [*refusals, httpx.Response(200, json=_completion({"claims": []}))]
+    waits: list[float] = []
+
+    async def wait(seconds: float) -> None:
+        waits.append(seconds)
+        if while_waiting is not None:
+            await while_waiting()
+
+    monkeypatch.setattr("asyncio.sleep", wait)
+    monkeypatch.setattr("random.random", lambda: 0.5)
+    model = openrouter_model(
+        "vendor/model",
+        max_price=CEILING,
+        api_key=FAKE_KEY,
+        http_async_client=httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda _: answers.pop(0))
+        ),
+    )
+    control = control or RunControl()
+    note = parse_note("a.md", "# A\nThe SDK is fixed in 3.8.0.\n")
+    result = await extract_note(
+        note,
+        model=model,
+        model_name="m",
+        meter=meter or CostMeter(0.5, CEILING, 4096),
+        control=control,
+    )
+    return waits, result, control
+
+
+@pytest.mark.parametrize("status", [429, 503])
+@pytest.mark.parametrize(
+    ("header", "wait"),
+    [
+        ("8", 8.5),
+        ("60", 60.5),
+        ("86400", 60.5),
+        ("inf", 60.5),
+        ("1", 1.5),  # never shorter than without the header
+        ("0", 1.5),
+        ("-30", 1.5),
+        ("nan", 1.5),
+        ("soon", 1.5),
+        ("", 1.5),
+        pytest.param(_in(-3600), 1.5, id="an hour ago"),
+        pytest.param(_in(86400), 60.5, id="tomorrow"),
+        ("Wed, 21 Oct 2099 07:28:00 -0000", 1.5),  # names no time zone
+        (None, 1.5),
+    ],
+)
+async def test_retry_after_sets_the_wait_up_to_a_limit(
+    header: str | None, wait: float, status: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    refusal = httpx.Response(status, headers={} if header is None else {"Retry-After": header})
+    waits, result, _ = await _waits(monkeypatch, [refusal])
+    assert waits == [wait]
+    assert result.errors == ()
+
+
+async def test_retry_after_can_be_a_date(monkeypatch: pytest.MonkeyPatch) -> None:
+    waits, _, _ = await _waits(monkeypatch, [httpx.Response(429, headers={"Retry-After": _in(30)})])
+    assert waits == [pytest.approx(30, abs=1.6)]
+
+
+async def test_without_retry_after_the_waits_stay_short(monkeypatch: pytest.MonkeyPatch) -> None:
+    waits, result, _ = await _waits(monkeypatch, [httpx.Response(429), httpx.Response(500)])
+    assert waits == [1.5, 2.5]
+    assert result.errors == ()
+
+
+async def test_a_402_is_only_repeated_when_it_names_a_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    held = httpx.Response(402, headers={"Retry-After": "5"})
+    waits, result, control = await _waits(monkeypatch, [held])
+    assert (waits, result.errors, control.stop_reason) == ([5.5], (), None)
+    waits, _, control = await _waits(monkeypatch, [httpx.Response(402)])
+    assert (waits, control.stop_reason) == ([], "model_setup")
+
+
+async def test_a_run_without_any_answer_stops_following_retry_after(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    refusals = [httpx.Response(429, headers={"Retry-After": "60"})]
+    shut_out = RunControl(last_answer=time.monotonic() - 301)
+    waits, _, control = await _waits(monkeypatch, refusals, control=shut_out)
+    assert waits == [1.5]
+    waits, _, _ = await _waits(monkeypatch, refusals, control=control)  # it was answered again
+    assert waits == [60.5]
+
+
+async def test_the_reservation_is_held_while_waiting_and_then_replaced(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    meter = CostMeter(0.008, CEILING, 4096)  # room for one call, not for two
+
+    async def another_call() -> None:
+        with pytest.raises(CostCapReachedError):
+            await meter.reserve(1)
+
+    refusals = [httpx.Response(429, headers={"Retry-After": "9"})] * 2
+    waits, result, _ = await _waits(monkeypatch, refusals, meter=meter, while_waiting=another_call)
+    assert (len(waits), len(result.calls)) == (2, 1)
+    assert meter.spent == 0.00042
+    assert await meter.reserve(1) > 0

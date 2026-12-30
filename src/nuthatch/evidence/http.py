@@ -335,7 +335,7 @@ def _utc_now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _retry_after(value: str | None, cap: float) -> float | None:
+def retry_after(value: str | None, unreadable: float) -> float | None:
     """Seconds from a ``Retry-After`` header (seconds or HTTP date); ``None`` if absent."""
     if not value:
         return None
@@ -344,10 +344,10 @@ def _retry_after(value: str | None, cap: float) -> float | None:
     except ValueError:
         pass
     try:
-        when = parsedate_to_datetime(value)
+        # A date without a time zone can't be compared either (TypeError).
+        return max(0.0, (parsedate_to_datetime(value) - datetime.now(UTC)).total_seconds())
     except (TypeError, ValueError):
-        return cap
-    return max(0.0, (when - datetime.now(UTC)).total_seconds())
+        return unreadable
 
 
 def _rate_limited(response: httpx.Response) -> bool:
@@ -499,7 +499,7 @@ class HttpClient:
                         if name in response.headers
                     }
                     if _rate_limited(response) and attempt + 1 < attempts:
-                        wait = _retry_after(
+                        wait = retry_after(
                             response.headers.get("retry-after"), self.config.max_retry_after_s
                         )
                         if wait is None:
