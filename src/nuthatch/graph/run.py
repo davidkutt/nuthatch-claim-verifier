@@ -12,9 +12,10 @@ failed or unreached sections into one verdict per note (spec, Note verdicts).
 A SQLite checkpointer in the run folder saves every step: an interrupted run continues with
 ``--resume <run_id>``. Because Ctrl-C can lose the results of tasks that finished inside the
 interrupted step, each note's finished extraction is also saved in ``extractions/`` and reused on
-resume, and every model call goes into ``calls.jsonl`` the moment it returns (the cost meter and
-the report read it). Lookups replay from the run's HTTP cache. Runtime objects (the model, the HTTP
-client, the cost meter) live outside the state; the state holds only JSON-ready data.
+resume, and every model call goes into ``calls.jsonl`` the moment it returns, or as spent if it was
+interrupted (the cost meter and the report read it). Lookups replay from the run's HTTP cache.
+Runtime objects (the model, the HTTP client, the cost meter) live outside the state; the state holds
+only JSON-ready data.
 """
 
 from __future__ import annotations

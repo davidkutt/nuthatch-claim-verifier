@@ -25,6 +25,7 @@ from nuthatch import cli
 from nuthatch.claims.prompt import unescape_attr
 from nuthatch.claims.schema import SKIPPED_TYPES
 from nuthatch.config import Price, load_config
+from nuthatch.cost import read_ledger
 from nuthatch.evidence.http import GuardedTransport, ResponseStore
 from nuthatch.llm import FixtureChatModel, ModelSpec
 from nuthatch.pack.writers import RunInfo, RunResult, write_run_record
@@ -1082,3 +1083,76 @@ def test_no_provider_under_the_price_ceiling_stops_with_a_clear_message(
     assert "price ceiling" in out
     assert "src/nuthatch/defaults.toml" in out
     assert report(find_run(tmp_path))["counts"]["cost_usd"] == 0.0
+
+
+class _Billing:
+    """An OpenRouter stand-in with a bill: every request it receives costs nearly the most it can.
+
+    Per process it answers three requests, leaves the next ones waiting and presses Ctrl-C on the
+    sixth.
+    """
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.bill: list[float] = []
+        self.interrupting = True
+        monkeypatch.setenv("OPENROUTER_API_KEY", OPENROUTER_KEY)
+        monkeypatch.setattr(cli, "OPENROUTER_HTTP_CLIENT", self.client)
+
+    def client(self) -> httpx.AsyncClient:
+        received = 0
+
+        async def answer(request: httpx.Request) -> httpx.Response:
+            nonlocal received
+            received += 1
+            body = json.loads(request.content)
+            price = body["provider"]["max_price"]["completion"]
+            self.bill.append(body["max_completion_tokens"] * price / 1e6)
+            if self.interrupting and received > 3:
+                if received == 6:
+                    os.kill(os.getpid(), signal.SIGINT)
+                await asyncio.sleep(10)
+            reply = _fixture_answer(request).json()
+            reply["usage"]["cost"] = self.bill[-1]
+            return httpx.Response(200, json=reply)
+
+        return httpx.AsyncClient(transport=httpx.MockTransport(answer))
+
+
+def _counted(run_dir: Path) -> float:
+    return sum(call.cost_usd for call in read_ledger(run_dir / "calls.jsonl"))
+
+
+@pytest.mark.usefixtures("ctrl_c")
+def test_the_counted_cost_covers_the_bill_after_every_ctrl_c(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = _Billing(monkeypatch)
+    resume: list[str] = []
+    for _ in range(3):
+        code = run(tmp_path, *resume, model="openrouter")
+        assert code == cli.EXIT_INTERRUPTED
+        run_dir = find_run(tmp_path)
+        resume = ["--resume", run_dir.name]
+        assert _counted(run_dir) >= sum(provider.bill)
+        assert not (run_dir / "open_calls.jsonl").exists()
+    provider.interrupting = False
+    assert run(tmp_path, *resume, model="openrouter") == cli.EXIT_OK
+    counts = report(find_run(tmp_path))["counts"]
+    assert sum(provider.bill) <= counts["cost_usd"] <= 0.5
+    assert len(provider.bill) <= counts["model_calls"] <= len(provider.bill) + 3 * 4
+
+
+@pytest.mark.usefixtures("ctrl_c")
+def test_resume_counts_the_calls_a_killed_run_left_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = _Billing(monkeypatch)
+    with monkeypatch.context() as killed:  # it has no time to count anything itself
+        killed.setattr(cli, "count_open_calls", lambda _: None)
+        assert run(tmp_path, model="openrouter") == cli.EXIT_INTERRUPTED
+    run_dir = find_run(tmp_path)
+    assert _counted(run_dir) < sum(provider.bill)
+    provider.interrupting = False
+    assert run(tmp_path, "--resume", run_dir.name, model="openrouter") == cli.EXIT_OK
+    assert report(run_dir)["counts"]["cost_usd"] >= sum(provider.bill)
+    assert not (run_dir / "open_calls.jsonl").exists()

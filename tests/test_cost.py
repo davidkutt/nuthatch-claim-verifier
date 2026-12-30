@@ -1,9 +1,17 @@
 import asyncio
+from pathlib import Path
 
 import pytest
 
 from nuthatch.config import Price, load_config
-from nuthatch.cost import CallRecord, CostCapReachedError, CostMeter, tokens_cost
+from nuthatch.cost import (
+    CallRecord,
+    CostCapReachedError,
+    CostMeter,
+    count_open_calls,
+    read_ledger,
+    tokens_cost,
+)
 
 PRICE = Price(input_per_mtok=0.30, output_per_mtok=1.20)
 
@@ -63,3 +71,26 @@ async def test_calls_at_the_price_ceiling_after_cheap_ones_stay_under_the_cap() 
             if isinstance(amount, float):
                 meter.settle(amount, record(worst))
         assert meter.spent <= 0.5 + 1e-9
+
+
+def test_a_request_is_on_file_from_before_it_goes_out_until_it_is_settled(tmp_path: Path) -> None:
+    ledger = tmp_path / "run" / "calls.jsonl"
+    open_calls = ledger.with_name("open_calls.jsonl")
+    meter = CostMeter(0.5, PRICE, 4096, ledger=ledger)
+    first, second = record(0.01), record(0.02).model_copy(update={"section": 1})
+    meter.sent(first)
+    meter.sent(second)
+    assert read_ledger(open_calls) == [first, second]
+    meter.answered(first)
+    assert read_ledger(open_calls) == [second]
+    count_open_calls(ledger)
+    assert read_ledger(ledger) == [second]
+    assert not open_calls.exists()
+    count_open_calls(ledger)  # nothing left to count twice
+    assert read_ledger(ledger) == [second]
+
+
+def test_a_model_that_bills_nothing_leaves_nothing_on_file(tmp_path: Path) -> None:
+    meter = CostMeter(0.5, PRICE, 4096, ledger=tmp_path / "calls.jsonl")
+    meter.sent(record(0.0))
+    assert list(tmp_path.iterdir()) == []

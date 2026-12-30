@@ -64,6 +64,7 @@ GitHub with write access.
 | `cache/` | Every HTTP response the run used, in the `--sources` format, so the run can be replayed. |
 | `extractions/` | One file per note whose extraction finished; `--resume` reuses them. |
 | `calls.jsonl` | Every model call, written the moment it returns (cost meter and report read it). |
+| `open_calls.jsonl` | Requests still waiting for an answer; only there during a run or after a kill. |
 | `checkpoint.sqlite` | LangGraph checkpoints for `--resume`. |
 
 Run folders hold full note text and source excerpts, so they live under `private/` by default.
@@ -363,8 +364,12 @@ written by strangers. Both are data.
 - **Calls without an answer.** A call that times out or loses its connection may still be billed, so
   its reservation counts as spent (`cost_source: assumed`); it is repeated once with a reservation of
   its own. An answer that states neither its cost nor its output tokens counts with its reservation
-  too; its claims are used. Calls in flight at Ctrl-C are not counted (at most four, about
-  0.006 USD each).
+  too; its claims are used.
+- **Ctrl-C.** A request may be billed even if nuthatch no longer waits for its answer. So each one is
+  written to `open_calls.jsonl` with its reservation before it goes out, and taken off when it is
+  settled or refused unbilled. What is left there counts as spent: at once after Ctrl-C, on
+  `--resume` after a kill or a crash. That is at most four calls of about 0.006 USD per
+  interruption, more than they really cost.
 - **Rate limits and server errors** are not billed. They are repeated up to twice under the same
   reservation, after about 1 and 2 seconds or after the wait OpenRouter names in `Retry-After`,
   whichever is longer, but never after more than about 60 seconds. A 402 is repeated only if it names

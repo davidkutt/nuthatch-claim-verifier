@@ -58,7 +58,7 @@ from langchain_core.language_models import BaseChatModel
 
 from nuthatch import __version__
 from nuthatch.config import Config, ConfigError, Price, config_digest, load_config
-from nuthatch.cost import CostMeter, read_ledger
+from nuthatch.cost import CostMeter, count_open_calls, read_ledger
 from nuthatch.envfile import EnvFileError, EnvFileResult, load_env_file
 from nuthatch.evidence.atlas import AtlasSource
 from nuthatch.evidence.http import HttpClient
@@ -483,6 +483,8 @@ def _run(args: argparse.Namespace) -> int:
 
     async def go() -> tuple[RunResult | None, bool]:
         ledger = run_dir / LEDGER_FILE
+        if settings.resume:
+            count_open_calls(ledger)
         meter = CostMeter(
             settings.max_cost,
             price,
@@ -519,6 +521,7 @@ def _run(args: argparse.Namespace) -> int:
             info.exit_code = EXIT_INTERRUPTED
             info.duration_s = round(time.perf_counter() - started, 3)
             write_run_record(run_dir, info)
+            count_open_calls(run_dir / LEDGER_FILE)
             _warn(
                 f"interrupted: continue with the same command plus --resume {run_id} "
                 "(finished steps are not repeated)"

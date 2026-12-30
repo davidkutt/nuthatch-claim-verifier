@@ -228,7 +228,13 @@ def _was_sent(exc: BaseException | None) -> bool:
 
 
 async def _call(
-    model: BaseChatModel, note: Note, section: Section, control: RunControl
+    model: BaseChatModel,
+    note: Note,
+    section: Section,
+    *,
+    meter: CostMeter,
+    unanswered: CallRecord,
+    control: RunControl,
 ) -> AIMessage:
     """One answer; a request OpenRouter turned away unbilled is repeated after a wait.
 
@@ -239,10 +245,14 @@ async def _call(
     messages = build_messages(note, section)
     repeats = 0
     while True:
+        meter.sent(unanswered)
         try:
             reply = await bound.ainvoke(messages)
         except Exception as exc:
-            if repeats + 1 == UNBILLED_ATTEMPTS or not _is_unbilled(exc):
+            if not _is_unbilled(exc):
+                raise
+            meter.answered(unanswered)
+            if repeats + 1 == UNBILLED_ATTEMPTS:
                 raise
             wait = 2.0**repeats
             if time.monotonic() - control.last_answer < PATIENCE_S:
@@ -282,25 +292,30 @@ async def _call_once(
     except CostCapReachedError as exc:
         control.stop("cost_cap", str(exc))
         return _Attempt(stopped=True)
+    unanswered = CallRecord(
+        note_path=note.path,
+        section=section.index,
+        model=model_name,
+        input_tokens=0,
+        output_tokens=0,
+        cost_usd=reserved,
+        cost_source="assumed",
+        latency_s=0.0,
+    )
     started = time.perf_counter()
     try:
-        reply = await _call(model, note, section, control)
+        reply = await _call(
+            model, note, section, meter=meter, unanswered=unanswered, control=control
+        )
     except Exception as exc:  # one failing call must not end the run
         status = getattr(exc, "status_code", None)
         lost = not isinstance(status, int) or status in _TIMEOUT_STATUS
         record = None
         if lost and _was_sent(exc):
-            record = CallRecord(
-                note_path=note.path,
-                section=section.index,
-                model=model_name,
-                input_tokens=0,
-                output_tokens=0,
-                cost_usd=reserved,
-                cost_source="assumed",
-                latency_s=round(time.perf_counter() - started, 4),
-            )
+            latency_s = round(time.perf_counter() - started, 4)
+            record = unanswered.model_copy(update={"latency_s": latency_s})
         meter.settle(reserved, record)
+        meter.answered(unanswered)
         if isinstance(status, int) and status in _FATAL_STATUS:
             control.stop("model_setup", _FATAL_STATUS[status])
             return _Attempt(stopped=True)
@@ -336,6 +351,7 @@ async def _call_once(
         latency_s=round(time.perf_counter() - started, 4),
     )
     meter.settle(reserved, record)
+    meter.answered(unanswered)
     return _Attempt(reply=reply, record=record)
 
 

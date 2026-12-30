@@ -1,8 +1,10 @@
 import json
+import os
 import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
+from pathlib import Path
 
 import httpx
 import pytest
@@ -407,3 +409,17 @@ async def test_the_reservation_is_held_while_waiting_and_then_replaced(
     assert (len(waits), len(result.calls)) == (2, 1)
     assert meter.spent == 0.00042
     assert await meter.reserve(1) > 0
+
+
+async def test_ctrl_c_while_waiting_after_a_refusal_counts_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    files: list[list[str]] = []  # an assert inside the wait would look like a failed call
+
+    async def look() -> None:
+        files.append(os.listdir(tmp_path))
+
+    meter = CostMeter(0.5, CEILING, 4096, ledger=tmp_path / "calls.jsonl")
+    await _waits(monkeypatch, [httpx.Response(429)] * 2, meter=meter, while_waiting=look)
+    assert files == [[], []]
+    assert os.listdir(tmp_path) == ["calls.jsonl"]
