@@ -370,7 +370,7 @@ written by strangers. Both are data.
   written to `open_calls.jsonl` with its reservation before it goes out, and taken off when it is
   settled or refused unbilled. What is left there counts as spent: at once after Ctrl-C, on
   `--resume` after a kill or a crash. That is at most four calls of about 0.006 USD per
-  interruption, more than they really cost.
+  interruption, usually more than they were billed.
 - **Rate limits and server errors** are not billed. They are repeated up to twice under the same
   reservation, after about 1 and 2 seconds or after the wait OpenRouter names in `Retry-After`,
   whichever is longer, but never after more than about 60 seconds. A 402 is repeated only if it names
