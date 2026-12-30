@@ -697,6 +697,25 @@ def test_resume_refuses_other_settings(tmp_path: Path) -> None:
     assert run(tmp_path, "--resume", "20990101T000000Z-000000") == cli.EXIT_SETUP
 
 
+def test_a_refused_resume_names_its_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(tmp_path) == cli.EXIT_OK
+    run_id = find_run(tmp_path).name
+    assert run(tmp_path, "--resume", run_id, model="fake:invent") == cli.EXIT_SETUP
+    message = capsys.readouterr().err
+    assert "resume it with the same --notes" in message
+    assert "update" not in message
+    config = load_config()
+    model = config.model.model_copy(update={"timeout_s": 121.0})
+    monkeypatch.setattr(cli, "load_config", lambda: config.model_copy(update={"model": model}))
+    assert run(tmp_path, "--resume", run_id) == cli.EXIT_SETUP
+    message = capsys.readouterr().err
+    assert "defaults (src/nuthatch/defaults.toml) have changed" in message
+    assert "update; start a new run" in message
+    assert "with the same --notes" not in message  # the same flags would not help
+
+
 def test_a_run_without_out_writes_under_private_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

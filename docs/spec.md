@@ -320,7 +320,8 @@ load_notes ──> extract (per note) ──> fan out per claim (Send)
   `calls.jsonl` at once, and lookups replay from the run's cache. `--resume <run_id>` needs the
   original `--notes`, `--paths`, `--range`, `--model`, `--sources` and `--online` (the settings
   digest is checked), so live switches stay visible on the command line. `--max-cost` and `--ci`
-  may change.
+  may change. The digest covers the packaged defaults too: a run from before an update that changed
+  them can't be resumed, and the message says so.
 - The first Ctrl-C stops the run and cleans up. Any further one within 2 seconds is ignored, so the
   clean-up always gets to the end: the process ends, and the run stays resumable.
 

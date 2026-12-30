@@ -337,6 +337,12 @@ def _check_resume(run_dir: Path, settings: Settings) -> RunInfo:
     except ValueError:
         msg = f"{record} is not a run record"
         raise SetupError(msg) from None
+    if info.config_digest != config_digest(settings.config):
+        msg = (
+            f"run {info.run_id} can't be resumed: nuthatch's defaults (src/nuthatch/defaults.toml) "
+            "have changed since it started, for example through an update; start a new run"
+        )
+        raise SetupError(msg)
     if info.settings_digest != settings.digest:
         msg = (
             f"run {info.run_id} was started with other settings; resume it with the same --notes, "
