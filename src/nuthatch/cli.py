@@ -41,20 +41,24 @@ import asyncio
 import hashlib
 import json
 import os
+import signal
 import sys
+import threading
 import time
 from collections import Counter
-from collections.abc import Callable, Mapping, MutableMapping, Sequence
+from collections.abc import Callable, Coroutine, Generator, Mapping, MutableMapping, Sequence
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 import httpx
 from langchain_core.language_models import BaseChatModel
 
 from nuthatch import __version__
 from nuthatch.config import Config, ConfigError, Price, config_digest, load_config
-from nuthatch.cost import CostMeter, read_ledger
+from nuthatch.cost import CostMeter, count_open_calls, read_ledger
 from nuthatch.envfile import EnvFileError, EnvFileResult, load_env_file
 from nuthatch.evidence.atlas import AtlasSource
 from nuthatch.evidence.http import HttpClient
@@ -92,6 +96,8 @@ ENV_FILE = Path(".env")
 DEFAULT_OUT = Path("private") / "runs"
 MODEL_NAMES = (OPENROUTER_KEY_ENV, OPENROUTER_MODEL_ENV)
 ONLINE_NAMES = ("GITHUB_TOKEN", "NVD_API_KEY")
+CLEAN_UP_S = 2.0
+"""How long a further Ctrl-C is ignored; the clean-up after the first takes far less."""
 GITHUB_API_HOST = "api.github.com"
 NVD_API_HOST = "services.nvd.nist.gov"
 
@@ -331,6 +337,12 @@ def _check_resume(run_dir: Path, settings: Settings) -> RunInfo:
     except ValueError:
         msg = f"{record} is not a run record"
         raise SetupError(msg) from None
+    if info.config_digest != config_digest(settings.config):
+        msg = (
+            f"run {info.run_id} can't be resumed: nuthatch's defaults (src/nuthatch/defaults.toml) "
+            "have changed since it started, for example through an update; start a new run"
+        )
+        raise SetupError(msg)
     if info.settings_digest != settings.digest:
         msg = (
             f"run {info.run_id} was started with other settings; resume it with the same --notes, "
@@ -369,6 +381,59 @@ def _print_summary(info: RunInfo, result: RunResult, run_dir: Path) -> None:
         print(f"  stopped early: {result.stop_message}")
     print(f"  pack: {run_dir / 'pack.yaml'}")
     print(f"  summary: {run_dir / 'summary.md'}")
+
+
+def _run_until_ctrl_c[T](main: Coroutine[Any, Any, T]) -> T:
+    """``asyncio.run``, except that only the first Ctrl-C counts while ``main`` cleans up after it.
+
+    asyncio cancels ``main`` on the first one too, but raises ``KeyboardInterrupt`` on the next,
+    wherever the event loop happens to be. Then a task can lose its next step, or the checkpoint
+    database is never closed, and the process waits forever for that task or the database's thread.
+    A Ctrl-C more than ``CLEAN_UP_S`` later counts again, in case the clean-up is stuck.
+    """
+    with asyncio.Runner() as runner:
+        loop = runner.get_loop()
+        task = loop.create_task(main)
+        counted: list[float] = []
+
+        def stop() -> None:
+            if counted and loop.time() - counted[-1] < CLEAN_UP_S:
+                return
+            if counted and task.done():  # what is left is asyncio's own clean-up
+                raise KeyboardInterrupt
+            counted.append(loop.time())
+            task.cancel()
+
+        if _handles_ctrl_c():
+            with suppress(NotImplementedError):  # Windows: Ctrl-C raises, as in any script
+                loop.add_signal_handler(signal.SIGINT, stop)
+        try:
+            return loop.run_until_complete(task)
+        except asyncio.CancelledError:
+            if not task.cancelling():
+                raise
+            raise KeyboardInterrupt from None
+
+
+def _handles_ctrl_c() -> bool:
+    """False in a thread and where the caller ignores or handles Ctrl-C itself (as asyncio does)."""
+    return (
+        threading.current_thread() is threading.main_thread()
+        and signal.getsignal(signal.SIGINT) is signal.default_int_handler
+    )
+
+
+@contextmanager
+def _ctrl_c_ignored() -> Generator[None]:
+    """For the moment in which an interrupted run writes its record."""
+    if not _handles_ctrl_c():
+        yield
+        return
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, signal.default_int_handler)
 
 
 def _run(args: argparse.Namespace) -> int:
@@ -424,6 +489,8 @@ def _run(args: argparse.Namespace) -> int:
 
     async def go() -> tuple[RunResult | None, bool]:
         ledger = run_dir / LEDGER_FILE
+        if settings.resume:
+            count_open_calls(ledger)
         meter = CostMeter(
             settings.max_cost,
             price,
@@ -453,16 +520,18 @@ def _run(args: argparse.Namespace) -> int:
         return outcome.result, outcome.already_finished
 
     try:
-        result, already_finished = asyncio.run(go())
+        result, already_finished = _run_until_ctrl_c(go())
     except KeyboardInterrupt:
-        info.state = "interrupted"
-        info.exit_code = EXIT_INTERRUPTED
-        info.duration_s = round(time.perf_counter() - started, 3)
-        write_run_record(run_dir, info)
-        _warn(
-            f"interrupted: continue with the same command plus --resume {run_id} "
-            "(finished steps are not repeated)"
-        )
+        with _ctrl_c_ignored():
+            info.state = "interrupted"
+            info.exit_code = EXIT_INTERRUPTED
+            info.duration_s = round(time.perf_counter() - started, 3)
+            write_run_record(run_dir, info)
+            count_open_calls(run_dir / LEDGER_FILE)
+            _warn(
+                f"interrupted: continue with the same command plus --resume {run_id} "
+                "(finished steps are not repeated)"
+            )
         return EXIT_INTERRUPTED
     if already_finished or result is None:
         _warn(f"run {run_id} has already finished; nothing to resume")

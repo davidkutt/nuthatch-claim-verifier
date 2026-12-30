@@ -10,6 +10,8 @@ A section whose answer holds no structured result is retried once. If the second
 the section is an error that records the finish reason the API reported when it is a plain token
 (``length``, ``content_filter``); provider text never reaches the report. A request without any
 answer (timeout, lost connection) is also repeated once, and its reservation counts as spent.
+A request turned away unbilled (rate limit, server error) is repeated up to twice, after the wait
+OpenRouter asks for in ``Retry-After`` or a short one.
 
 The cost cap is checked before every call. Once it is reached, or the model endpoint refuses the
 run's settings (missing key, no credit, no endpoint with zero data retention), the remaining
@@ -18,17 +20,19 @@ sections of every note are skipped and listed as not reached.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import math
+import random
 import re
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, cast
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
 from langchain_core.utils.function_calling import convert_to_openai_tool
-from openai import InternalServerError, RateLimitError
 from pydantic import BaseModel, ConfigDict
 
 from nuthatch.claims.check import check_claim
@@ -48,6 +52,7 @@ from nuthatch.cost import (
     CostMeter,
     tokens_cost,
 )
+from nuthatch.evidence.http import retry_after
 from nuthatch.llm import EXTRACTION_TOOL
 from nuthatch.notes.loader import Note, Section
 
@@ -55,6 +60,13 @@ StopReason = Literal["cost_cap", "model_setup"]
 
 MAX_ATTEMPTS = 2
 """One call per section, plus one retry when no answer or no structured result comes back."""
+UNBILLED_ATTEMPTS = 3
+"""Requests for one call while OpenRouter answers with a rate limit or a server error."""
+MAX_RETRY_AFTER_S = 60.0
+"""The longest wait ``Retry-After`` gets. Not in ``defaults.toml``: a new setting there changes the
+settings digest, and no interrupted run could be resumed."""
+PATIENCE_S = 300.0
+"""How long ``Retry-After`` is followed without a single answer, so a run with no way in ends."""
 _FINISH_REASON = re.compile(r"[a-z_]+")
 """A finish reason worth reporting: ``length``, ``content_filter``; never provider text."""
 
@@ -107,6 +119,8 @@ class RunControl:
 
     stop_reason: StopReason | None = None
     stop_message: str = ""
+    last_answer: float = field(default_factory=time.monotonic)
+    """When the model last answered (monotonic clock); the run's start before the first answer."""
 
     def stop(self, reason: StopReason, message: str) -> None:
         if self.stop_reason is None:
@@ -145,7 +159,9 @@ def _usage(reply: AIMessage) -> tuple[int, int, float | None]:
         if isinstance(token_usage, Mapping)
         else None
     )
-    reported = float(cost) if isinstance(cost, int | float) else None
+    # A negative or NaN cost would lower the total or switch the cap off: as good as no cost.
+    usable = isinstance(cost, int | float) and not isinstance(cost, bool) and 0 <= cost < math.inf
+    reported = float(cast("float", cost)) if usable else None
     return int(usage.get("input_tokens", 0)), int(usage.get("output_tokens", 0)), reported
 
 
@@ -182,12 +198,24 @@ def _no_structured_result(reply: AIMessage | None) -> str:
     return "the model returned no structured result"
 
 
+def _retry_after_s(exc: BaseException) -> float:
+    """The wait OpenRouter asks for in ``Retry-After``; 0 without the header or a usable value."""
+    headers: object = getattr(getattr(exc, "response", None), "headers", None)
+    if not isinstance(headers, Mapping):
+        return 0.0
+    value = cast("Mapping[str, str]", headers).get("retry-after")
+    return retry_after(value, unreadable=0.0) or 0.0
+
+
 def _is_unbilled(exc: BaseException) -> bool:
-    """A rate limit or server error: OpenRouter doesn't bill it, one reservation covers retries."""
-    return (
-        isinstance(exc, RateLimitError | InternalServerError)
-        and exc.status_code not in _TIMEOUT_STATUS
-    )
+    """A rate limit or server error: OpenRouter doesn't bill it, one reservation covers retries.
+
+    A 402 that names a wait is one too: other calls hold the credit for the moment.
+    """
+    status = getattr(exc, "status_code", None)
+    if not isinstance(status, int) or status in _TIMEOUT_STATUS:
+        return False
+    return status == 429 or status >= 500 or (status == 402 and _retry_after_s(exc) > 0)
 
 
 def _was_sent(exc: BaseException | None) -> bool:
@@ -199,10 +227,41 @@ def _was_sent(exc: BaseException | None) -> bool:
     return True
 
 
-async def _call(model: BaseChatModel, note: Note, section: Section) -> AIMessage:
+async def _call(
+    model: BaseChatModel,
+    note: Note,
+    section: Section,
+    *,
+    meter: CostMeter,
+    unanswered: CallRecord,
+    control: RunControl,
+) -> AIMessage:
+    """One answer; a request OpenRouter turned away unbilled is repeated after a wait.
+
+    The wait is 1 second, then 2, or what ``Retry-After`` asks for if that is longer. A random part
+    keeps the calls of a run from coming back all at once.
+    """
     bound = model.bind_tools([ExtractionResult], tool_choice=EXTRACTION_TOOL)
-    patient = bound.with_retry(retry_if_exception_type=_is_unbilled, stop_after_attempt=3)
-    return await patient.ainvoke(build_messages(note, section))
+    messages = build_messages(note, section)
+    repeats = 0
+    while True:
+        meter.sent(unanswered)
+        try:
+            reply = await bound.ainvoke(messages)
+        except Exception as exc:
+            if not _is_unbilled(exc):
+                raise
+            meter.answered(unanswered)
+            if repeats + 1 == UNBILLED_ATTEMPTS:
+                raise
+            wait = 2.0**repeats
+            if time.monotonic() - control.last_answer < PATIENCE_S:
+                wait = max(wait, min(_retry_after_s(exc), MAX_RETRY_AFTER_S))
+        else:
+            control.last_answer = time.monotonic()
+            return reply
+        await asyncio.sleep(wait + random.random())  # noqa: S311 - jitter, not a secret
+        repeats += 1
 
 
 @dataclass(frozen=True)
@@ -233,25 +292,30 @@ async def _call_once(
     except CostCapReachedError as exc:
         control.stop("cost_cap", str(exc))
         return _Attempt(stopped=True)
+    unanswered = CallRecord(
+        note_path=note.path,
+        section=section.index,
+        model=model_name,
+        input_tokens=0,
+        output_tokens=0,
+        cost_usd=reserved,
+        cost_source="assumed",
+        latency_s=0.0,
+    )
     started = time.perf_counter()
     try:
-        reply = await _call(model, note, section)
+        reply = await _call(
+            model, note, section, meter=meter, unanswered=unanswered, control=control
+        )
     except Exception as exc:  # one failing call must not end the run
         status = getattr(exc, "status_code", None)
         lost = not isinstance(status, int) or status in _TIMEOUT_STATUS
         record = None
         if lost and _was_sent(exc):
-            record = CallRecord(
-                note_path=note.path,
-                section=section.index,
-                model=model_name,
-                input_tokens=0,
-                output_tokens=0,
-                cost_usd=reserved,
-                cost_source="assumed",
-                latency_s=round(time.perf_counter() - started, 4),
-            )
+            latency_s = round(time.perf_counter() - started, 4)
+            record = unanswered.model_copy(update={"latency_s": latency_s})
         meter.settle(reserved, record)
+        meter.answered(unanswered)
         if isinstance(status, int) and status in _FATAL_STATUS:
             control.stop("model_setup", _FATAL_STATUS[status])
             return _Attempt(stopped=True)
@@ -268,20 +332,26 @@ async def _call_once(
             ),
         )
     input_tokens, output_tokens, reported = _usage(reply)
-    input_tokens = input_tokens or -(-chars // CHARS_PER_TOKEN_ESTIMATE)
+    if input_tokens <= 0:
+        input_tokens = -(-chars // CHARS_PER_TOKEN_ESTIMATE)
+    if reported is not None:
+        cost, source = reported, "reported"
+    elif output_tokens > 0:
+        cost, source = tokens_cost(meter.price, input_tokens, output_tokens), "estimated"
+    else:  # no usage: what the answer cost is unknown, so it cost what was reserved
+        cost, source = reserved, "assumed"
     record = CallRecord(
         note_path=note.path,
         section=section.index,
         model=model_name,
         input_tokens=input_tokens,
         output_tokens=output_tokens,
-        cost_usd=reported
-        if reported is not None
-        else tokens_cost(meter.price, input_tokens, output_tokens),
-        cost_source="reported" if reported is not None else "estimated",
+        cost_usd=cost,
+        cost_source=source,
         latency_s=round(time.perf_counter() - started, 4),
     )
     meter.settle(reserved, record)
+    meter.answered(unanswered)
     return _Attempt(reply=reply, record=record)
 
 

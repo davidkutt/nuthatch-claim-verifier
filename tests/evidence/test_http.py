@@ -275,6 +275,15 @@ async def test_429_is_retried_after_retry_after() -> None:
     assert sleeps.calls == [7.0]
 
 
+async def test_a_retry_after_nobody_can_read_waits_as_long_as_the_cap() -> None:
+    for value in ("soon", "Wed, 21 Oct 2099 07:28:00 -0000"):  # the date names no time zone
+        responses = [httpx.Response(429, headers={"retry-after": value}), httpx.Response(200)]
+        sleeps = Sleeps()
+        result = await client(lambda _r, left=responses: left.pop(0), sleeps=sleeps).get(API)
+        assert isinstance(result, Fetched)
+        assert sleeps.calls == [60.0]
+
+
 async def test_5xx_backs_off_and_the_last_answer_is_returned() -> None:
     sleeps = Sleeps()
     result = await client(lambda _r: httpx.Response(503), sleeps=sleeps).get(API)

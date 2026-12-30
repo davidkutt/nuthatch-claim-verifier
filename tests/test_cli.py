@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
+import signal
+import subprocess
+import sys
 from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
@@ -21,9 +25,10 @@ from nuthatch import cli
 from nuthatch.claims.prompt import unescape_attr
 from nuthatch.claims.schema import SKIPPED_TYPES
 from nuthatch.config import Price, load_config
+from nuthatch.cost import read_ledger
 from nuthatch.evidence.http import GuardedTransport, ResponseStore
 from nuthatch.llm import FixtureChatModel, ModelSpec
-from nuthatch.pack.writers import RunInfo, RunResult
+from nuthatch.pack.writers import RunInfo, RunResult, write_run_record
 
 ROOT = Path(__file__).resolve().parents[1]
 NOTES = ROOT / "fixtures" / "notes"
@@ -591,11 +596,124 @@ def test_resume_after_ctrl_c_does_not_repeat_finished_notes(
     assert run(tmp_path, "--resume", info.run_id) == cli.EXIT_SETUP
 
 
+CTRL_C_AGAIN_AND_AGAIN = """
+import asyncio, os, signal, sys
+from nuthatch import cli
+from nuthatch.llm import FixtureChatModel
+
+class Pressing(FixtureChatModel):
+    async def _agenerate(self, *args, **kwargs):
+        try:
+            os.kill(os.getpid(), signal.SIGINT)
+            await asyncio.sleep(60)
+        finally:
+            os.kill(os.getpid(), signal.SIGINT)  # and again while the run cleans up
+
+signal.signal(signal.SIGINT, signal.default_int_handler)
+cli.FAKE_MODEL_FACTORY = lambda spec, notes: Pressing(notes_root=str(notes))
+sys.exit(cli.main(sys.argv[1:]))
+"""
+
+
+def test_several_ctrl_c_end_the_run_once_and_leave_it_resumable(tmp_path: Path) -> None:
+    args = ["run", "--notes", "fixtures/notes", "--model", "fake:fixtures"]
+    args += ["--sources", "fixtures/http", "--out", str(tmp_path)]
+    # In its own process: what went wrong was that the process never ended (hence the timeout).
+    done = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", CTRL_C_AGAIN_AND_AGAIN, *args],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert done.returncode == cli.EXIT_INTERRUPTED
+    assert done.stderr.count("nuthatch: interrupted") == 1
+    assert "Traceback" not in done.stderr
+    run_dir = find_run(tmp_path)
+    assert run(tmp_path, "--resume", run_dir.name) == cli.EXIT_OK
+    assert compare(run_dir, DEFAULT_EXPECTED, ["pack.yaml"]) == []
+
+
+@pytest.fixture
+def ctrl_c() -> Iterator[None]:
+    """Ctrl-C works as in a terminal, also when a script started the tests in the background."""
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    yield
+    signal.signal(signal.SIGINT, before)
+
+
+@pytest.mark.usefixtures("ctrl_c")
+def test_a_late_ctrl_c_counts_again_when_the_clean_up_is_stuck(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(cli, "CLEAN_UP_S", 0.1)
+    cancelled: list[float] = []
+
+    async def stuck() -> None:
+        loop = asyncio.get_running_loop()
+        for delay in (0.01, 0.03, 0.05, 0.3):  # the second and third come too early
+            loop.call_later(delay, os.kill, os.getpid(), signal.SIGINT)
+        for _ in range(2):
+            try:
+                await asyncio.sleep(5)
+            except asyncio.CancelledError:
+                cancelled.append(loop.time())
+        raise asyncio.CancelledError
+
+    with pytest.raises(KeyboardInterrupt):
+        cli._run_until_ctrl_c(stuck())
+    first, second = cancelled
+    assert 0.1 <= second - first < 3
+    assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+
+
+@pytest.mark.usefixtures("ctrl_c")
+def test_ctrl_c_while_the_record_is_written_does_not_damage_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def interrupting(spec: ModelSpec, notes: Path) -> FixtureChatModel:
+        return _Interrupting(notes_root=str(notes), interrupt_on=1, calls=[])
+
+    def pressed(run_dir: Path, info: RunInfo) -> None:
+        if info.state == "interrupted":
+            os.kill(os.getpid(), signal.SIGINT)
+        write_run_record(run_dir, info)
+
+    monkeypatch.setattr(cli, "FAKE_MODEL_FACTORY", interrupting)
+    monkeypatch.setattr(cli, "write_run_record", pressed)
+    try:
+        assert run(tmp_path) == cli.EXIT_INTERRUPTED
+    except KeyboardInterrupt:  # would end the whole test session
+        pytest.fail("the second Ctrl-C got through")
+    record = (find_run(tmp_path) / "run.json").read_text(encoding="utf-8")
+    assert RunInfo.model_validate_json(record).state == "interrupted"
+    assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+
+
 def test_resume_refuses_other_settings(tmp_path: Path) -> None:
     assert run(tmp_path) == cli.EXIT_OK
     run_id = find_run(tmp_path).name
     assert run(tmp_path, "--resume", run_id, model="fake:invent") == cli.EXIT_SETUP
     assert run(tmp_path, "--resume", "20990101T000000Z-000000") == cli.EXIT_SETUP
+
+
+def test_a_refused_resume_names_its_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(tmp_path) == cli.EXIT_OK
+    run_id = find_run(tmp_path).name
+    assert run(tmp_path, "--resume", run_id, model="fake:invent") == cli.EXIT_SETUP
+    message = capsys.readouterr().err
+    assert "resume it with the same --notes" in message
+    assert "update" not in message
+    config = load_config()
+    model = config.model.model_copy(update={"timeout_s": 121.0})
+    monkeypatch.setattr(cli, "load_config", lambda: config.model_copy(update={"model": model}))
+    assert run(tmp_path, "--resume", run_id) == cli.EXIT_SETUP
+    message = capsys.readouterr().err
+    assert "defaults (src/nuthatch/defaults.toml) have changed" in message
+    assert "update; start a new run" in message
+    assert "with the same --notes" not in message  # the same flags would not help
 
 
 def test_a_run_without_out_writes_under_private_runs(
@@ -984,3 +1102,76 @@ def test_no_provider_under_the_price_ceiling_stops_with_a_clear_message(
     assert "price ceiling" in out
     assert "src/nuthatch/defaults.toml" in out
     assert report(find_run(tmp_path))["counts"]["cost_usd"] == 0.0
+
+
+class _Billing:
+    """An OpenRouter stand-in with a bill: every request it receives costs nearly the most it can.
+
+    Per process it answers three requests, leaves the next ones waiting and presses Ctrl-C on the
+    sixth.
+    """
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.bill: list[float] = []
+        self.interrupting = True
+        monkeypatch.setenv("OPENROUTER_API_KEY", OPENROUTER_KEY)
+        monkeypatch.setattr(cli, "OPENROUTER_HTTP_CLIENT", self.client)
+
+    def client(self) -> httpx.AsyncClient:
+        received = 0
+
+        async def answer(request: httpx.Request) -> httpx.Response:
+            nonlocal received
+            received += 1
+            body = json.loads(request.content)
+            price = body["provider"]["max_price"]["completion"]
+            self.bill.append(body["max_completion_tokens"] * price / 1e6)
+            if self.interrupting and received > 3:
+                if received == 6:
+                    os.kill(os.getpid(), signal.SIGINT)
+                await asyncio.sleep(10)
+            reply = _fixture_answer(request).json()
+            reply["usage"]["cost"] = self.bill[-1]
+            return httpx.Response(200, json=reply)
+
+        return httpx.AsyncClient(transport=httpx.MockTransport(answer))
+
+
+def _counted(run_dir: Path) -> float:
+    return sum(call.cost_usd for call in read_ledger(run_dir / "calls.jsonl"))
+
+
+@pytest.mark.usefixtures("ctrl_c")
+def test_the_counted_cost_covers_the_bill_after_every_ctrl_c(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = _Billing(monkeypatch)
+    resume: list[str] = []
+    for _ in range(3):
+        code = run(tmp_path, *resume, model="openrouter")
+        assert code == cli.EXIT_INTERRUPTED
+        run_dir = find_run(tmp_path)
+        resume = ["--resume", run_dir.name]
+        assert _counted(run_dir) >= sum(provider.bill)
+        assert not (run_dir / "open_calls.jsonl").exists()
+    provider.interrupting = False
+    assert run(tmp_path, *resume, model="openrouter") == cli.EXIT_OK
+    counts = report(find_run(tmp_path))["counts"]
+    assert sum(provider.bill) <= counts["cost_usd"] <= 0.5
+    assert len(provider.bill) <= counts["model_calls"] <= len(provider.bill) + 3 * 4
+
+
+@pytest.mark.usefixtures("ctrl_c")
+def test_resume_counts_the_calls_a_killed_run_left_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = _Billing(monkeypatch)
+    with monkeypatch.context() as killed:  # it has no time to count anything itself
+        killed.setattr(cli, "count_open_calls", lambda _: None)
+        assert run(tmp_path, model="openrouter") == cli.EXIT_INTERRUPTED
+    run_dir = find_run(tmp_path)
+    assert _counted(run_dir) < sum(provider.bill)
+    provider.interrupting = False
+    assert run(tmp_path, "--resume", run_dir.name, model="openrouter") == cli.EXIT_OK
+    assert report(run_dir)["counts"]["cost_usd"] >= sum(provider.bill)
+    assert not (run_dir / "open_calls.jsonl").exists()
