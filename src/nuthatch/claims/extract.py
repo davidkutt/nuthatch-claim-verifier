@@ -29,7 +29,6 @@ from typing import Literal, cast
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
 from langchain_core.utils.function_calling import convert_to_openai_tool
-from openai import InternalServerError, RateLimitError
 from pydantic import BaseModel, ConfigDict
 
 from nuthatch.claims.check import check_claim
@@ -187,9 +186,11 @@ def _no_structured_result(reply: AIMessage | None) -> str:
 
 def _is_unbilled(exc: BaseException) -> bool:
     """A rate limit or server error: OpenRouter doesn't bill it, one reservation covers retries."""
+    status = getattr(exc, "status_code", None)
     return (
-        isinstance(exc, RateLimitError | InternalServerError)
-        and exc.status_code not in _TIMEOUT_STATUS
+        isinstance(status, int)
+        and (status == 429 or status >= 500)
+        and status not in _TIMEOUT_STATUS
     )
 
 
