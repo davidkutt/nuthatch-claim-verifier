@@ -1,10 +1,12 @@
 import json
+import math
 import os
 import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -12,7 +14,7 @@ from langchain_openai import ChatOpenAI
 
 from nuthatch.claims.extract import NoteExtraction, RunControl, extract_note
 from nuthatch.config import Price
-from nuthatch.cost import CostCapReachedError, CostMeter
+from nuthatch.cost import CostCapReachedError, CostMeter, tokens_cost
 from nuthatch.llm import (
     MissingApiKeyError,
     ModelSpec,
@@ -282,6 +284,61 @@ async def test_an_error_answer_is_repeated_at_no_cost(
     [error] = result.errors
     assert str(status) in error.message
     assert ("price ceiling" in error.message) == (status == 503)
+
+
+async def test_refused_calls_leave_the_whole_budget_to_the_next_ones(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def no_wait(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr("asyncio.sleep", no_wait)
+    answers = [httpx.Response(429) for _ in range(5 * 3)]
+    answers.append(httpx.Response(200, json=_completion({"claims": []})))
+    model = openrouter_model(
+        "vendor/model",
+        max_price=CEILING,
+        api_key=FAKE_KEY,
+        http_async_client=httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda _: answers.pop(0))
+        ),
+    )
+    note = parse_note("a.md", "".join(f"## S{n}\n\nFixed in 3.8.{n}.\n\n" for n in range(6)))
+    meter = CostMeter(0.008, CEILING, 4096)  # room for one call at a time, not for two
+    result = await extract_note(
+        note, model=model, model_name="m", meter=meter, control=RunControl()
+    )
+    assert (len(result.errors), len(result.calls)) == (5, 1)
+    assert result.stop_reason is None
+    assert answers == []
+
+
+async def test_the_reservation_covers_everything_the_request_sends() -> None:
+    sent: list[dict[str, Any]] = []
+
+    def lost(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        raise httpx.ReadTimeout("no answer", request=request)
+
+    model = openrouter_model(
+        "vendor/model",
+        max_price=CEILING,
+        api_key=FAKE_KEY,
+        http_async_client=httpx.AsyncClient(transport=httpx.MockTransport(lost)),
+    )
+    note = parse_note("a.md", "# A\nThe SDK is fixed in 3.8.0.\n")
+    result = await extract_note(
+        note,
+        model=model,
+        model_name="m",
+        meter=CostMeter(0.5, CEILING, 4096),
+        control=RunControl(),
+    )
+    # The prompt and the tool's schema are both billed as input: one token per three characters.
+    chars = sum(len(message["content"]) for message in sent[0]["messages"])
+    chars += len(json.dumps(sent[0]["tools"][0]))
+    expected = tokens_cost(CEILING, math.ceil(chars / 3), 4096)
+    assert result.calls[0].cost_usd == pytest.approx(expected, abs=1e-9)
 
 
 async def test_a_timeout_reported_by_the_api_counts_as_spent(
