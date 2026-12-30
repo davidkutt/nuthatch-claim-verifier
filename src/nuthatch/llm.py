@@ -11,7 +11,8 @@ files next to the synthetic notes and never touch the network:
   asks for (code-side checks must catch them).
 
 The OpenRouter model always sends ``provider.zdr = true`` (zero data retention) and
-``require_parameters = true``, so only endpoints that honour forced tool calls are used.
+``require_parameters = true``, so only endpoints that honour forced tool calls are used, and
+``provider.max_price``, so none above the price ceiling the cost cap reserves with is used.
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ from pydantic import SecretStr
 
 from nuthatch.claims.prompt import unescape_attr
 from nuthatch.claims.schema import ExtractionResult
+from nuthatch.config import Price
 
 if TYPE_CHECKING:
     import httpx
@@ -226,6 +228,7 @@ class MissingApiKeyError(RuntimeError):
 def openrouter_model(
     model_id: str,
     *,
+    max_price: Price,
     api_key: str | None = None,
     http_async_client: httpx.AsyncClient | None = None,
     timeout_s: float = 120.0,
@@ -234,7 +237,11 @@ def openrouter_model(
     providers_only: Sequence[str] = (),
     providers_ignore: Sequence[str] = (),
 ) -> ChatOpenAI:
-    """An OpenRouter chat model that only routes to zero-data-retention endpoints."""
+    """An OpenRouter chat model: zero data retention only, never above ``max_price``.
+
+    The SDK never retries on its own: a request that timed out may still be billed, so each one
+    needs its own reservation (``claims/extract.py`` retries).
+    """
     key = api_key if api_key is not None else os.environ.get(OPENROUTER_KEY_ENV)
     if not key:
         msg = (
@@ -242,7 +249,10 @@ def openrouter_model(
             "or read it with `read -s` / `read -s -x`)"
         )
         raise MissingApiKeyError(msg)
-    provider: dict[str, object] = {"require_parameters": True}
+    provider: dict[str, object] = {
+        "require_parameters": True,
+        "max_price": {"prompt": max_price.input_per_mtok, "completion": max_price.output_per_mtok},
+    }
     if providers_only:
         provider["only"] = list(providers_only)
     if providers_ignore:
@@ -252,7 +262,7 @@ def openrouter_model(
         base_url=OPENROUTER_BASE_URL,
         api_key=SecretStr(key),
         timeout=timeout_s,
-        max_retries=2,
+        max_retries=0,
         use_responses_api=False,
         temperature=temperature,
         max_completion_tokens=max_output_tokens,

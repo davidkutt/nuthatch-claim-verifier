@@ -8,7 +8,8 @@ are allowed, as in cowbird (its ADR 0005).
 | --- | --- | --- |
 | `pydantic` | MIT | Claim, record and pack schemas with strict validation (unknown fields rejected) |
 | `langchain-core` | MIT | Chat-model base class and structured output (extraction; scripted fake models) |
-| `langchain-openai` | MIT | OpenAI-compatible client for OpenRouter (live runs, `provider.zdr`) |
+| `langchain-openai` | MIT | OpenAI-compatible client for OpenRouter (live runs, `provider.zdr`, `provider.max_price`) |
+| `openai` | Apache-2.0 | Error types of the client under `langchain-openai`: which failed calls may be repeated or billed |
 | `langgraph` | MIT | Run graph (fan-out with `Send`, concurrency limit) |
 | `langgraph-checkpoint-sqlite` | MIT | SQLite checkpointer in the run folder, so `--resume` continues a stopped run |
 | `httpx` | BSD-3-Clause | The single HTTP client (`evidence/http.py`) with an injectable transport |

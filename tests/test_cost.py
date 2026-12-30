@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from nuthatch.config import Price
+from nuthatch.config import Price, load_config
 from nuthatch.cost import CallRecord, CostCapReachedError, CostMeter, tokens_cost
 
 PRICE = Price(input_per_mtok=0.30, output_per_mtok=1.20)
@@ -21,10 +21,10 @@ def record(cost: float) -> CallRecord:
     )
 
 
-def test_first_call_estimate_is_input_plus_max_output_at_list_price() -> None:
+def test_call_ceiling_is_input_plus_max_output_at_the_price_ceiling() -> None:
     meter = CostMeter(0.5, PRICE, 4096)
     # 3000 characters -> 1000 input tokens; 4096 output tokens.
-    assert meter.first_call_estimate(3000) == pytest.approx((1000 * 0.30 + 4096 * 1.20) / 1e6)
+    assert meter.call_ceiling(3000) == pytest.approx((1000 * 0.30 + 4096 * 1.20) / 1e6)
     assert tokens_cost(None, 10, 10) == 0.0
 
 
@@ -45,3 +45,21 @@ async def test_concurrent_reservations_cannot_overshoot() -> None:
     results = await asyncio.gather(*(meter.reserve(1) for _ in range(5)), return_exceptions=True)
     granted = [r for r in results if isinstance(r, float)]
     assert len(granted) == 2  # 0.3 spent + 2 x 0.3 reserved <= 1.0; a third would cross it
+
+
+async def test_calls_at_the_price_ceiling_after_cheap_ones_stay_under_the_cap() -> None:
+    config = load_config().model
+    price = config.prices[config.default]
+    chars = 9000
+    worst = tokens_cost(price, chars // 3, config.max_output_tokens)
+    for cheap_calls in range(225, 251):  # 0.45 to 0.50 USD spent on cheap calls
+        meter = CostMeter(
+            0.5, price, config.max_output_tokens, earlier_calls=[record(0.002)] * cheap_calls
+        )
+        reserved = await asyncio.gather(
+            *(meter.reserve(chars) for _ in range(config.concurrency)), return_exceptions=True
+        )
+        for amount in reserved:
+            if isinstance(amount, float):
+                meter.settle(amount, record(worst))
+        assert meter.spent <= 0.5 + 1e-9

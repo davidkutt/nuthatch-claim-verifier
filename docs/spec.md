@@ -350,17 +350,23 @@ written by strangers. Both are data.
   Environment beats `.env`. Values never appear in output (same rules as cowbird's ADR 0007).
 - **Cost cap** per run, default 0.50 USD (`--max-cost`). The cost of each call comes from OpenRouter's
   reported usage; the run stops before a call that could cross the cap and says how far it got.
-  Before each call, spent so far plus the most expensive call so far must stay under the cap; before
-  the first call, the prompt's input tokens (one per three characters) plus the maximum output
-  tokens at the list price in `src/nuthatch/defaults.toml`. Calls in flight count with their
-  reservation. That price is the highest one among the model's endpoints with zero data retention,
-  because requests carry no price ceiling. A live model without a price there is refused. In V1 the
-  cap can only stop extraction: claims already extracted are still checked by code, and the notes not
-  reached are listed.
+  Before each call, spent so far plus what the call can cost at most must stay under the cap: the
+  input tokens of the prompt and the tool schema (one per three characters) plus the maximum output
+  tokens at the model's price ceiling in `src/nuthatch/defaults.toml`, or the most expensive call so
+  far if that is more. Calls in flight count with their reservation. Every request sends the same
+  ceiling as `provider.max_price`, so OpenRouter never routes to a pricier endpoint; if none is left
+  under it, the run stops with a setup error and never retries above it. A live model without a
+  price there is refused. In V1 the cap can only stop extraction: claims already extracted are still
+  checked by code, and the notes not reached are listed.
+- **Calls without an answer.** A call that times out or loses its connection may still be billed, so
+  its reservation counts as spent (`cost_source: assumed`); it is repeated once with a reservation of
+  its own. Rate limits and server errors are not billed and are repeated up to twice. Calls in flight
+  at Ctrl-C are not counted (at most four, about 0.006 USD each).
 - OpenRouter answers 401, 402, 403 or 404 (no endpoint with zero data retention and forced tool
-  calls) stop extraction as a setup error (exit 2); other failed calls are listed per section and
-  the run goes on. Error messages from providers are never copied into output, only their type and
-  status.
+  calls under the price ceiling) stop extraction as a setup error (exit 2); other failed calls are
+  listed per section and the run goes on. A 503 can mean the same as a 404 or that every provider is
+  overloaded, so its section error names both. Error messages from providers are never copied into
+  output, only their type and status.
 
 Planning estimate for DeepSeek V4.1 Flash (23 November 2026, list prices): about 0.10 to 0.30 USD per
 100 claims, depending on provider and time of day. The first live run replaced this with real numbers: on 3 December 2026, 5 real notes gave 899 claims

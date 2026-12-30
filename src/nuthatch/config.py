@@ -28,6 +28,8 @@ class _Strict(BaseModel):
 
 
 class Price(_Strict):
+    """Price ceiling in USD per million tokens: ``provider.max_price`` and the cost cap's bound."""
+
     input_per_mtok: Annotated[float, Field(ge=0)]
     output_per_mtok: Annotated[float, Field(ge=0)]
 

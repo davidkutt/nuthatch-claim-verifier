@@ -8,7 +8,8 @@ checks and counted as skipped, never rejected. Notes marked ``decision: awaiting
 
 A section whose answer holds no structured result is retried once. If the second answer fails too,
 the section is an error that records the finish reason the API reported when it is a plain token
-(``length``, ``content_filter``); provider text never reaches the report.
+(``length``, ``content_filter``); provider text never reaches the report. A request without any
+answer (timeout, lost connection) is also repeated once, and its reservation counts as spent.
 
 The cost cap is checked before every call. Once it is reached, or the model endpoint refuses the
 run's settings (missing key, no credit, no endpoint with zero data retention), the remaining
@@ -17,6 +18,7 @@ sections of every note are skipped and listed as not reached.
 
 from __future__ import annotations
 
+import json
 import re
 import time
 from collections.abc import Mapping, Sequence
@@ -25,6 +27,8 @@ from typing import Literal, cast
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
+from langchain_core.utils.function_calling import convert_to_openai_tool
+from openai import InternalServerError, RateLimitError
 from pydantic import BaseModel, ConfigDict
 
 from nuthatch.claims.check import check_claim
@@ -50,7 +54,7 @@ from nuthatch.notes.loader import Note, Section
 StopReason = Literal["cost_cap", "model_setup"]
 
 MAX_ATTEMPTS = 2
-"""One call per section, plus one retry when the answer holds no structured result."""
+"""One call per section, plus one retry when no answer or no structured result comes back."""
 _FINISH_REASON = re.compile(r"[a-z_]+")
 """A finish reason worth reporting: ``length``, ``content_filter``; never provider text."""
 
@@ -60,9 +64,17 @@ _FATAL_STATUS = {
     403: "OpenRouter refused the request (403)",
     404: (
         "no OpenRouter endpoint satisfies the run's settings: zero data retention, forced tool "
-        "calls and provider pins (404)"
+        "calls, provider pins and the price ceiling ([model.prices] in src/nuthatch/defaults.toml) "
+        "(404)"
     ),
 }
+_NO_PROVIDER = "no provider within the run's settings, price ceiling included, or all overloaded"
+"""What a 503 means (OpenRouter's error docs); it can pass, so it doesn't end the run."""
+_TIMEOUT_STATUS = frozenset({408, 504, 524})
+_NOT_SENT = frozenset({"ConnectError", "ConnectTimeout"})
+"""httpx (or httpx2) errors that mean the connection was never made."""
+_TOOL_CHARS = len(json.dumps(convert_to_openai_tool(ExtractionResult)))
+"""The tool's schema goes out with every prompt and is billed as input."""
 
 
 class _Strict(BaseModel):
@@ -170,9 +182,27 @@ def _no_structured_result(reply: AIMessage | None) -> str:
     return "the model returned no structured result"
 
 
+def _is_unbilled(exc: BaseException) -> bool:
+    """A rate limit or server error: OpenRouter doesn't bill it, one reservation covers retries."""
+    return (
+        isinstance(exc, RateLimitError | InternalServerError)
+        and exc.status_code not in _TIMEOUT_STATUS
+    )
+
+
+def _was_sent(exc: BaseException | None) -> bool:
+    """Whether the request may have reached OpenRouter; the clients wrap the httpx error."""
+    while exc is not None:
+        if type(exc).__name__ in _NOT_SENT:
+            return False
+        exc = exc.__cause__
+    return True
+
+
 async def _call(model: BaseChatModel, note: Note, section: Section) -> AIMessage:
     bound = model.bind_tools([ExtractionResult], tool_choice=EXTRACTION_TOOL)
-    return await bound.ainvoke(build_messages(note, section))
+    patient = bound.with_retry(retry_if_exception_type=_is_unbilled, stop_after_attempt=3)
+    return await patient.ainvoke(build_messages(note, section))
 
 
 @dataclass(frozen=True)
@@ -182,6 +212,8 @@ class _Attempt:
     reply: AIMessage | None = None
     record: CallRecord | None = None
     error: SectionError | None = None
+    lost: bool = False
+    """The request got no usable answer (timeout, lost connection): worth one more call."""
     stopped: bool = False
     """The cost cap or a model setup error ended the run's extraction before this call."""
 
@@ -195,7 +227,7 @@ async def _call_once(
     meter: CostMeter,
     control: RunControl,
 ) -> _Attempt:
-    chars = prompt_chars(build_messages(note, section))
+    chars = prompt_chars(build_messages(note, section)) + _TOOL_CHARS
     try:
         reserved = await meter.reserve(chars)
     except CostCapReachedError as exc:
@@ -205,18 +237,35 @@ async def _call_once(
     try:
         reply = await _call(model, note, section)
     except Exception as exc:  # one failing call must not end the run
-        meter.settle(reserved, None)
         status = getattr(exc, "status_code", None)
+        lost = not isinstance(status, int) or status in _TIMEOUT_STATUS
+        record = None
+        if lost and _was_sent(exc):
+            record = CallRecord(
+                note_path=note.path,
+                section=section.index,
+                model=model_name,
+                input_tokens=0,
+                output_tokens=0,
+                cost_usd=reserved,
+                cost_source="assumed",
+                latency_s=round(time.perf_counter() - started, 4),
+            )
+        meter.settle(reserved, record)
         if isinstance(status, int) and status in _FATAL_STATUS:
             control.stop("model_setup", _FATAL_STATUS[status])
             return _Attempt(stopped=True)
         where = f" ({status})" if isinstance(status, int) else ""
+        if status == 503:
+            where = f" (503: {_NO_PROVIDER})"
         return _Attempt(
+            record=record,
+            lost=lost,
             error=SectionError(
                 note_path=note.path,
                 section=section.index,
                 message=f"model call failed: {type(exc).__name__}{where}",
-            )
+            ),
         )
     input_tokens, output_tokens, reported = _usage(reply)
     input_tokens = input_tokens or -(-chars // CHARS_PER_TOKEN_ESTIMATE)
@@ -264,7 +313,7 @@ async def extract_note(
             )
             if attempt.record is not None:
                 calls.append(attempt.record)
-            if attempt.stopped or attempt.error is not None:
+            if attempt.stopped or (attempt.error is not None and not attempt.lost):
                 break
             if _raw_claims(attempt.reply) is not None:
                 break
